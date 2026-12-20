@@ -13,4 +13,11 @@ Add a read-only GitHub token secret named **`KERNEL_REPO_TOKEN`** in:
 Open **Actions → Build SM4450 Kernel (android18-7.3) → Run workflow**:
 - `kernel_branch`: `bringup/android18-7.3`
 - `lto_mode`: `none` (fast bring-up) | `thin` | `full`
-- `build_target`: `bringup` (`Image` + `sm4450-qrd.dtb` + ported `parrot`/`ravelin` drivers) | `image_only`
+- `build_target`:
+  - `drivers_only` — fast compile check for ported drivers
+  - `bringup` — `Image` + `sm4450-qrd.dtb` + all 4 ported `sky` DTBs/DTBOs
+  - `image_only` — `Image` + `sm4450-qrd.dtb`
+  - `bootimg` — Gate 2: builds in-tree modules and packages `boot.img`, `vendor_boot.img` (base ramdisk + 7.3.5 dtb/modules), and `dtbo.img`
+    - uses `stock_boot_url` / `stock_vendor_boot_url` (defaults: `test-aosp-repack-19` release assets) as the header/ramdisk source
+
+Gate 2 output (`dist/` for `bootimg`): `Image`, `boot.img`, `vendor_boot.img`, `dtbo.img`, `dtbs/`.

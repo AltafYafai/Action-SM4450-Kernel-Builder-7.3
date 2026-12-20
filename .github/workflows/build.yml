@@ -18,7 +18,7 @@ on:
           - thin
           - full
       build_target:
-        description: 'drivers_only (~1 min) | bringup (Image + dtb + ported drivers) | image_only'
+        description: 'drivers_only (~1 min) | bringup (Image + dtb + ported drivers) | image_only | bootimg (Gate 2 boot/vendor_boot/dtbo)'
         required: true
         default: 'drivers_only'
         type: choice
@@ -26,10 +26,21 @@ on:
           - drivers_only
           - bringup
           - image_only
+          - bootimg
       extra_targets:
         description: 'Optional extra make targets (space-separated)'
         required: false
         default: ''
+        type: string
+      stock_boot_url:
+        description: 'Base boot.img URL for bootimg target (provides ramdisk/header)'
+        required: false
+        default: 'https://github.com/AltafYafai/Action-SM4450-Kernel-Builder/releases/download/test-aosp-repack-19/boot.img'
+        type: string
+      stock_vendor_boot_url:
+        description: 'Base vendor_boot.img URL for bootimg target (provides vendor ramdisk/bootconfig)'
+        required: false
+        default: 'https://github.com/AltafYafai/Action-SM4450-Kernel-Builder/releases/download/test-aosp-repack-19/vendor_boot.img'
         type: string
       upload_artifact:
         description: 'Upload dist/ artifact (disable for faster iteration)'
@@ -85,6 +96,8 @@ jobs:
           LTO_MODE: ${{ inputs.lto_mode }}
           BUILD_TARGET: ${{ inputs.build_target }}
           EXTRA_TARGETS: ${{ inputs.extra_targets }}
+          STOCK_BOOT_URL: ${{ inputs.stock_boot_url }}
+          STOCK_VENDOR_BOOT_URL: ${{ inputs.stock_vendor_boot_url }}
           CCACHE_DIR: ${{ github.workspace }}/.ccache
           CCACHE_MAXSIZE: 4G
         run: |

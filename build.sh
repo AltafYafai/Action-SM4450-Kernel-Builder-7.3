@@ -8,6 +8,7 @@ WORKDIR="${WORKDIR:-$(pwd)/work}"
 OUT_DIR="${OUT_DIR:-${WORKDIR}/out}"
 DIST_DIR="${DIST_DIR:-$(pwd)/dist}"
 TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-${WORKDIR}/toolchain}"
+BUILDER_DIR="${BUILDER_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 
 KERNEL_REPO_SLUG="${KERNEL_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450_7.3}"
 KERNEL_BRANCH="${KERNEL_BRANCH:-bringup/android18-7.3}"
@@ -18,6 +19,10 @@ BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only
 CLANG_TAG="${CLANG_TAG:-clang-r596125}"
 CLANG_REF="${CLANG_REF:-refs/tags/android-17.0.0_r2}"
 EXTRA_TARGETS="${EXTRA_TARGETS:-}"
+STOCK_BOOT_URL="${STOCK_BOOT_URL:-}"
+STOCK_VENDOR_BOOT_URL="${STOCK_VENDOR_BOOT_URL:-}"
+STOCK_BOOT_IMG="${STOCK_BOOT_IMG:-}"
+STOCK_VENDOR_BOOT_IMG="${STOCK_VENDOR_BOOT_IMG:-}"
 
 # Deterministic timestamps & maximum ccache hit rate
 export KBUILD_BUILD_TIMESTAMP="0"
@@ -146,6 +151,17 @@ case "${BUILD_TARGET}" in
     cp -f "${OUT_DIR}/arch/arm64/boot/dts/qcom/sm4450-qrd.dtb" "${DIST_DIR}/"
     strings "${DIST_DIR}/Image" | grep -m 1 "^Linux version "
     ;;
+  bootimg)
+    TARGETS=("Image" "qcom/sm4450-qrd.dtb" "${PORTED_DRIVERS[@]}")
+    [ -n "${EXTRA_TARGETS}" ] && TARGETS+=(${EXTRA_TARGETS})
+    log "Building targets: ${TARGETS[*]}"
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" "${TARGETS[@]}"
+    cp -f "${OUT_DIR}/arch/arm64/boot/Image" "${DIST_DIR}/"
+    cp -f "${OUT_DIR}/arch/arm64/boot/dts/qcom/sm4450-qrd.dtb" "${DIST_DIR}/"
+    strings "${DIST_DIR}/Image" | grep -m 1 "^Linux version "
+    log "Building in-tree modules (Gate 2 minimal set)..."
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" modules
+    ;;
 esac
 
 log "Building sky DTBs/DTBOs against 7.3.5 headers..."
@@ -162,6 +178,154 @@ for ov in ravelin-sky-overlay.dtso ravelin-sky-4gb-overlay.dtso; do
   dtc -@ -I dts -O dtb "${DTC_FLAGS[@]}" -o "${DIST_DIR}/dtbs/${ov%.dtso}.dtbo" "${WORKDIR}/out/${ov}.pre"
 done
 ls -lh "${DIST_DIR}/dtbs/"
+
+# 5. Gate 2 packaging: dtbo.img + boot.img + vendor_boot.img (minimal in-tree modules)
+if [ "${BUILD_TARGET}" = "bootimg" ]; then
+  TOOLS_DIR="${WORKDIR}/tools"
+  mkdir -p "${TOOLS_DIR}"
+  if [ ! -f "${TOOLS_DIR}/mkbootimg/mkbootimg.py" ]; then
+    log "Cloning AOSP mkbootimg..."
+    rm -rf "${TOOLS_DIR}/mkbootimg"
+    git clone --depth=1 --single-branch "https://android.googlesource.com/platform/system/tools/mkbootimg" "${TOOLS_DIR}/mkbootimg"
+  fi
+  if [ ! -f "${TOOLS_DIR}/mkdtboimg.py" ]; then
+    log "Fetching AOSP mkdtboimg.py..."
+    curl -fsSL "https://android.googlesource.com/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT" \
+      | base64 -d > "${TOOLS_DIR}/mkdtboimg.py"
+    chmod +x "${TOOLS_DIR}/mkdtboimg.py"
+  fi
+
+  log "Building dtbo.img..."
+  mapfile -t DTBO_FILES < <(find "${DIST_DIR}/dtbs" -maxdepth 1 -type f -name "*.dtbo" | sort)
+  python3 "${TOOLS_DIR}/mkdtboimg.py" create "${DIST_DIR}/dtbo.img" --page_size=4096 "${DTBO_FILES[@]}"
+
+  log "Concatenating sky base DTBs for vendor_boot dtb..."
+  mapfile -t BASE_DTBS < <(find "${DIST_DIR}/dtbs" -maxdepth 1 -type f -name "*.dtb" | sort)
+  cat "${BASE_DTBS[@]}" > "${DIST_DIR}/dtb"
+  ls -lh "${DIST_DIR}/dtb"
+
+  KVER="$(cat "${OUT_DIR}/include/config/kernel.release")"
+  MOD_STAGE="${WORKDIR}/modstage"
+  rm -rf "${MOD_STAGE}"
+  log "Installing in-tree modules (${KVER}) for Gate 2..."
+  make "${MAKE_ARGS[@]}" -j"${JOBS}" INSTALL_MOD_PATH="${MOD_STAGE}" INSTALL_MOD_STRIP=1 modules_install
+  MOD_DIR="${MOD_STAGE}/lib/modules/${KVER}"
+  [ -d "${MOD_DIR}" ] || { echo "ERROR: module staging dir missing: ${MOD_DIR}" >&2; exit 1; }
+  log "Built in-tree modules: $(find "${MOD_DIR}" -name '*.ko' | wc -l)"
+
+  if [ -z "${STOCK_BOOT_IMG}" ]; then
+    [ -n "${STOCK_BOOT_URL}" ] || { echo "ERROR: bootimg target requires STOCK_BOOT_IMG or STOCK_BOOT_URL" >&2; exit 1; }
+    STOCK_BOOT_IMG="${WORKDIR}/stock_boot.img"
+    log "Downloading base boot.img..."
+    curl -fsSL "${STOCK_BOOT_URL}" -o "${STOCK_BOOT_IMG}"
+  fi
+  if [ -z "${STOCK_VENDOR_BOOT_IMG}" ]; then
+    [ -n "${STOCK_VENDOR_BOOT_URL}" ] || { echo "ERROR: bootimg target requires STOCK_VENDOR_BOOT_IMG or STOCK_VENDOR_BOOT_URL" >&2; exit 1; }
+    STOCK_VENDOR_BOOT_IMG="${WORKDIR}/stock_vendor_boot.img"
+    log "Downloading base vendor_boot.img..."
+    curl -fsSL "${STOCK_VENDOR_BOOT_URL}" -o "${STOCK_VENDOR_BOOT_IMG}"
+  fi
+
+  # --- vendor_boot.img: keep base bootconfig/cmdline/header, swap dtb + modules ---
+  SVBOOT_UNPACK="${WORKDIR}/stock_vboot_unpack"
+  VRAM_STAGE="${WORKDIR}/vendor_ramdisk_stage"
+  rm -rf "${SVBOOT_UNPACK}" "${VRAM_STAGE}"
+  mkdir -p "${SVBOOT_UNPACK}" "${VRAM_STAGE}"
+  log "Unpacking base vendor_boot.img..."
+  VB_ARGS=()
+  while IFS= read -r -d '' arg; do VB_ARGS+=("${arg}"); done < <(
+    python3 "${TOOLS_DIR}/mkbootimg/unpack_bootimg.py" --boot_img "${STOCK_VENDOR_BOOT_IMG}" --out "${SVBOOT_UNPACK}" --format=mkbootimg -0
+  )
+  [ -f "${SVBOOT_UNPACK}/vendor_ramdisk00" ] || { echo "ERROR: base vendor_boot has no vendor_ramdisk00" >&2; exit 1; }
+  lz4 -df "${SVBOOT_UNPACK}/vendor_ramdisk00" "${WORKDIR}/stock_vendor_ramdisk.cpio"
+  (cd "${VRAM_STAGE}" && cpio -idmu --quiet < "${WORKDIR}/stock_vendor_ramdisk.cpio")
+
+  python3 - "${BUILDER_DIR}/config/sm4450_73_vendor_boot_modules.load" "${MOD_DIR}" "${VRAM_STAGE}/lib/modules" <<'PYEOF'
+import os, shutil, sys
+list_file, mod_dir, out_dir = sys.argv[1:4]
+ko_present = {}
+for root, _, files in os.walk(mod_dir):
+    for f in files:
+        if f.endswith(".ko"):
+            ko_present[f] = os.path.join(root, f)
+
+deps = {}
+dep_file = os.path.join(mod_dir, "modules.dep")
+if os.path.exists(dep_file):
+    for line in open(dep_file):
+        line = line.strip()
+        if ":" not in line:
+            continue
+        mod, rest = line.split(":", 1)
+        deps[os.path.basename(mod.strip())] = [os.path.basename(x) for x in rest.split() if x.strip()]
+
+seed, missing = [], []
+for line in open(list_file):
+    line = line.strip()
+    if not line or line.startswith("#"):
+        continue
+    ko = line if line.endswith(".ko") else line + ".ko"
+    (seed if ko in ko_present else missing).append(ko)
+print(f"[CHECK] seed modules present: {len(seed)}/{len(seed) + len(missing)}")
+if missing:
+    print("[WARN] missing seed modules: " + ", ".join(missing))
+
+order, state = [], {}
+def visit(m):
+    if m in state or m not in ko_present:
+        return
+    state[m] = 1
+    for d in deps.get(m, []):
+        visit(d)
+    state[m] = 2
+    order.append(m)
+for s in seed:
+    visit(s)
+
+shutil.rmtree(out_dir, ignore_errors=True)
+os.makedirs(out_dir, exist_ok=True)
+for m in order:
+    shutil.copy2(ko_present[m], os.path.join(out_dir, m))
+with open(os.path.join(out_dir, "modules.load"), "w") as out:
+    for m in order:
+        out.write(m + "\n")
+with open(os.path.join(out_dir, "modules.dep"), "w") as out:
+    for m in order:
+        ds = [d for d in deps.get(m, []) if d in order]
+        line = "/lib/modules/" + m + ":"
+        if ds:
+            line += " " + " ".join("/lib/modules/" + d for d in ds)
+        out.write(line + "\n")
+print(f"[CHECK] vendor_ramdisk staged {len(order)} modules (topo order)")
+PYEOF
+  if [ -f "${BUILDER_DIR}/config/modules.blocklist" ]; then
+    cp -f "${BUILDER_DIR}/config/modules.blocklist" "${VRAM_STAGE}/lib/modules/modules.blocklist"
+  fi
+
+  (cd "${VRAM_STAGE}" && find . | cpio -o -H newc -R 0:0 --quiet | lz4 -l -12 --favor-decSpeed > "${SVBOOT_UNPACK}/vendor_ramdisk00")
+  cp -f "${DIST_DIR}/dtb" "${SVBOOT_UNPACK}/dtb"
+
+  log "Repacking vendor_boot.img (base header/cmdline + 7.3.5 dtb + 7.3.5 modules)..."
+  python3 "${TOOLS_DIR}/mkbootimg/mkbootimg.py" "${VB_ARGS[@]}" --vendor_boot "${DIST_DIR}/vendor_boot.img"
+
+  # --- boot.img: keep base header/os_version/ramdisk, swap kernel Image ---
+  SBOOT_UNPACK="${WORKDIR}/stock_boot_unpack"
+  rm -rf "${SBOOT_UNPACK}"
+  mkdir -p "${SBOOT_UNPACK}"
+  log "Unpacking base boot.img..."
+  BOOT_ARGS=()
+  while IFS= read -r -d '' arg; do BOOT_ARGS+=("${arg}"); done < <(
+    python3 "${TOOLS_DIR}/mkbootimg/unpack_bootimg.py" --boot_img "${STOCK_BOOT_IMG}" --out "${SBOOT_UNPACK}" --format=mkbootimg -0
+  )
+  [ -f "${SBOOT_UNPACK}/kernel" ] || { echo "ERROR: base boot.img unpack failed" >&2; exit 1; }
+  cp -f "${DIST_DIR}/Image" "${SBOOT_UNPACK}/kernel"
+  log "Repacking boot.img (base header/ramdisk + 7.3.5 Image)..."
+  python3 "${TOOLS_DIR}/mkbootimg/mkbootimg.py" "${BOOT_ARGS[@]}" --output "${DIST_DIR}/boot.img"
+
+  rm -f "${DIST_DIR}/dtb"
+  log "Gate 2 images:"
+  ls -lh "${DIST_DIR}/boot.img" "${DIST_DIR}/vendor_boot.img" "${DIST_DIR}/dtbo.img"
+fi
 
 log "ccache stats:"
 ccache -s || true
