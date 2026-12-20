@@ -11,6 +11,8 @@ TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-${WORKDIR}/toolchain}"
 
 KERNEL_REPO_SLUG="${KERNEL_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450_7.3}"
 KERNEL_BRANCH="${KERNEL_BRANCH:-bringup/android18-7.3}"
+DTS_REPO="${DTS_REPO:-https://github.com/AltafYafai/android_kernel_xiaomi_sm4450-devicetrees.git}"
+DTS_BRANCH="${DTS_BRANCH:-lineage-24.0}"
 LTO_MODE="${LTO_MODE:-none}"            # none | thin | full
 BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only
 CLANG_TAG="${CLANG_TAG:-clang-r596125}"
@@ -55,6 +57,12 @@ if [ ! -d "${WORKDIR}/kernel/.git" ]; then
       "https://github.com/${KERNEL_REPO_SLUG}.git" \
       "${WORKDIR}/kernel"
   fi
+fi
+
+# 2b. Clone devicetrees for sky DTB/DTBO compilation
+if [ ! -d "${WORKDIR}/devicetrees/.git" ]; then
+  log "Cloning devicetrees (${DTS_BRANCH})..."
+  git clone --depth=1 --single-branch -b "${DTS_BRANCH}" "${DTS_REPO}" "${WORKDIR}/devicetrees"
 fi
 
 # 3. Configure
@@ -139,6 +147,21 @@ case "${BUILD_TARGET}" in
     strings "${DIST_DIR}/Image" | grep -m 1 "^Linux version "
     ;;
 esac
+
+log "Building sky DTBs/DTBOs against 7.3.5 headers..."
+mkdir -p "${DIST_DIR}/dtbs"
+DTC_FLAGS=(-Wno-unit_address_vs_reg -Wno-avoid_unnecessary_addr_size -Wno-alias_paths -Wno-unique_unit_address -Wno-interrupt_provider -Wno-graph_child_address)
+for base in ravelin-sky-base.dts ravelin-sky-4gb-base.dts; do
+  cpp -nostdinc -I"${WORKDIR}/kernel/include" -I"${WORKDIR}/devicetrees/qcom" -I"${WORKDIR}/devicetrees" -undef -x assembler-with-cpp \
+    "${WORKDIR}/devicetrees/qcom/${base}" "${WORKDIR}/out/${base}.pre"
+  dtc -I dts -O dtb "${DTC_FLAGS[@]}" -o "${DIST_DIR}/dtbs/${base%.dts}.dtb" "${WORKDIR}/out/${base}.pre"
+done
+for ov in ravelin-sky-overlay.dtso ravelin-sky-4gb-overlay.dtso; do
+  cpp -nostdinc -I"${WORKDIR}/kernel/include" -I"${WORKDIR}/devicetrees/qcom" -I"${WORKDIR}/devicetrees" -undef -x assembler-with-cpp \
+    "${WORKDIR}/devicetrees/qcom/${ov}" "${WORKDIR}/out/${ov}.pre"
+  dtc -@ -I dts -O dtb "${DTC_FLAGS[@]}" -o "${DIST_DIR}/dtbs/${ov%.dtso}.dtbo" "${WORKDIR}/out/${ov}.pre"
+done
+ls -lh "${DIST_DIR}/dtbs/"
 
 log "ccache stats:"
 ccache -s || true
