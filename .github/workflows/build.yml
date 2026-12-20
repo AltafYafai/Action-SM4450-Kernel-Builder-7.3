@@ -42,6 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Maximize disk space (add 8 GB swap only for Full LTO)
+        if: ${{ inputs.build_target != 'drivers_only' || inputs.lto_mode == 'full' }}
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
           if [ "${{ inputs.lto_mode }}" = "full" ]; then
