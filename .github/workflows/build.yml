@@ -9,7 +9,7 @@ on:
         default: 'bringup/android18-7.3'
         type: string
       lto_mode:
-        description: 'Clang LTO mode (use none for fast bring-up checks)'
+        description: 'Clang LTO mode (use none for fastest builds)'
         required: true
         default: 'none'
         type: choice
@@ -18,37 +18,50 @@ on:
           - thin
           - full
       build_target:
-        description: 'Build target set'
+        description: 'drivers_only (~1 min) | bringup (Image + dtb + ported drivers) | image_only'
         required: true
-        default: 'bringup'
+        default: 'drivers_only'
         type: choice
         options:
+          - drivers_only
           - bringup
           - image_only
+      extra_targets:
+        description: 'Optional extra make targets (space-separated)'
+        required: false
+        default: ''
+        type: string
+      upload_artifact:
+        description: 'Upload dist/ artifact (disable for faster iteration)'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Maximize disk space & add 8 GB swap
+      - name: Maximize disk space (add 8 GB swap only for Full LTO)
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
-          sudo swapoff -a || true
-          sudo fallocate -l 8G /swapfile_build
-          sudo chmod 600 /swapfile_build
-          sudo mkswap /swapfile_build
-          sudo swapon /swapfile_build
+          if [ "${{ inputs.lto_mode }}" = "full" ]; then
+            sudo swapoff -a || true
+            sudo fallocate -l 8G /swapfile_build
+            sudo chmod 600 /swapfile_build
+            sudo mkswap /swapfile_build
+            sudo swapon /swapfile_build
+          fi
           df -h
 
       - name: Checkout builder
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential ccache cpio curl device-tree-compiler dwarves \
-            flex git kmod libelf-dev libssl-dev lld llvm lz4 python3 unzip xz-utils zstd
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            bc bison build-essential ccache cpio curl device-tree-compiler \
+            flex git kmod libelf-dev libssl-dev lld llvm lz4 python3 xz-utils zstd
 
       - name: Cache AOSP Clang r596125
         uses: actions/cache@v4
@@ -70,9 +83,9 @@ jobs:
           KERNEL_BRANCH: ${{ inputs.kernel_branch }}
           LTO_MODE: ${{ inputs.lto_mode }}
           BUILD_TARGET: ${{ inputs.build_target }}
+          EXTRA_TARGETS: ${{ inputs.extra_targets }}
           CCACHE_DIR: ${{ github.workspace }}/.ccache
-          CCACHE_MAXSIZE: 2G
-          CCACHE_COMPRESS: 1
+          CCACHE_MAXSIZE: 4G
         run: |
           chmod +x build.sh
           ./build.sh
@@ -86,8 +99,9 @@ jobs:
           key: sm4450-73-ccache-${{ inputs.lto_mode }}-${{ github.run_id }}
 
       - name: Upload build artifacts
+        if: ${{ inputs.upload_artifact }}
         uses: actions/upload-artifact@v4
         with:
-          name: sm4450-7.3-bringup-${{ github.run_number }}
+          name: sm4450-7.3-${{ inputs.build_target }}-${{ github.run_number }}
           path: dist/*
           retention-days: 7

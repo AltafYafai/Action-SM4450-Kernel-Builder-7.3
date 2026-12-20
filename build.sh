@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Public builder for Xiaomi SM4450 (sky / parrot) android18-7.3-lts bring-up.
+# Fast public builder for Xiaomi SM4450 (sky / parrot) android18-7.3-lts bring-up.
 # Supports cloning private AltafYafai/android_kernel_xiaomi_sm4450_7.3 via KERNEL_REPO_TOKEN.
 
 WORKDIR="${WORKDIR:-$(pwd)/work}"
@@ -12,9 +12,21 @@ TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-${WORKDIR}/toolchain}"
 KERNEL_REPO_SLUG="${KERNEL_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450_7.3}"
 KERNEL_BRANCH="${KERNEL_BRANCH:-bringup/android18-7.3}"
 LTO_MODE="${LTO_MODE:-none}"            # none | thin | full
-BUILD_TARGET="${BUILD_TARGET:-bringup}" # bringup | image_only
+BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only
 CLANG_TAG="${CLANG_TAG:-clang-r596125}"
 CLANG_REF="${CLANG_REF:-refs/tags/android-17.0.0_r2}"
+EXTRA_TARGETS="${EXTRA_TARGETS:-}"
+
+# Deterministic timestamps & maximum ccache hit rate
+export KBUILD_BUILD_TIMESTAMP="0"
+export KBUILD_BUILD_USER="ci"
+export KBUILD_BUILD_HOST="gha"
+export CCACHE_BASEDIR="${WORKDIR}"
+export CCACHE_NOHASHDIR=1
+export CCACHE_SLOPPINESS="time_macros,file_macro,include_file_mtime,include_file_ctime"
+export CCACHE_MAXSIZE="${CCACHE_MAXSIZE:-4G}"
+export CCACHE_COMPRESS=1
+export CCACHE_COMPRESSLEVEL=1
 
 log() { echo -e "\n\033[1;36m[SM4450-7.3]\033[0m $*"; }
 
@@ -25,7 +37,7 @@ if [ ! -x "${TOOLCHAIN_DIR}/bin/clang" ]; then
   log "Downloading AOSP ${CLANG_TAG} (${CLANG_REF})..."
   mkdir -p "${TOOLCHAIN_DIR}"
   curl -fsSL "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/${CLANG_REF}/${CLANG_TAG}.tar.gz" -o "${WORKDIR}/clang.tar.gz"
-  tar -xzf "${WORKDIR}/clang.tar.gz" -C "${TOOLCHAIN_DIR}"
+  tar -I "gzip -d" -xf "${WORKDIR}/clang.tar.gz" -C "${TOOLCHAIN_DIR}"
   rm -f "${WORKDIR}/clang.tar.gz"
 fi
 export PATH="${TOOLCHAIN_DIR}/bin:${PATH}"
@@ -47,6 +59,7 @@ fi
 
 # 3. Configure
 cd "${WORKDIR}/kernel"
+JOBS="$(( $(nproc) + 1 ))"
 MAKE_ARGS=(
   "ARCH=arm64"
   "LLVM=1"
@@ -55,8 +68,8 @@ MAKE_ARGS=(
   "CC=ccache clang"
 )
 
-log "Generating gki_defconfig..."
-make "${MAKE_ARGS[@]}" gki_defconfig
+log "Generating gki_defconfig (jobs=${JOBS})..."
+make "${MAKE_ARGS[@]}" -j"${JOBS}" gki_defconfig
 
 if [ -f "arch/arm64/configs/vendor/sm4450_73_bringup.config" ]; then
   log "Merging sm4450_73_bringup.config..."
@@ -75,34 +88,58 @@ case "${LTO_MODE}" in
     ;;
 esac
 
+# Speed up bring-up compiles: drop debug info, BTF, and heavy sanitizers
 ./scripts/config --file "${OUT_DIR}/.config" \
   --disable DEBUG_INFO \
   --disable DEBUG_INFO_DWARF5 \
+  --disable DEBUG_INFO_DWARF4 \
   --disable DEBUG_INFO_BTF \
-  --enable DEBUG_INFO_NONE
+  --disable DEBUG_INFO_BTF_MODULES \
+  --enable DEBUG_INFO_NONE \
+  --disable KASAN \
+  --disable KASAN_HW_TAGS \
+  --disable KCSAN \
+  --disable UBSAN \
+  --disable WERROR
 
-make "${MAKE_ARGS[@]}" olddefconfig
+make "${MAKE_ARGS[@]}" -j"${JOBS}" olddefconfig
 
 log "Resolved SM4450 bring-up config symbols:"
 grep -E "CONFIG_(ARCH_PARROT|ARCH_RAVELIN|PINCTRL_PARROT|PINCTRL_RAVELIN|INTERCONNECT_QCOM_PARROT|INTERCONNECT_QCOM_RAVELIN|SM_VIDEOCC_PARROT|SM_GCC_4450|QCOM_RPMH|QCOM_COMMAND_DB)=" "${OUT_DIR}/.config" || true
 
 # 4. Build
-TARGETS=("Image" "qcom/sm4450-qrd.dtb")
-if [ "${BUILD_TARGET}" = "bringup" ]; then
-  TARGETS+=(
-    "drivers/pinctrl/qcom/pinctrl-parrot.o"
-    "drivers/pinctrl/qcom/pinctrl-ravelin.o"
-    "drivers/interconnect/qcom/parrot.o"
-    "drivers/interconnect/qcom/ravelin.o"
-    "drivers/clk/qcom/videocc-parrot.o"
-  )
-fi
+PORTED_DRIVERS=(
+  "drivers/pinctrl/qcom/pinctrl-parrot.o"
+  "drivers/pinctrl/qcom/pinctrl-ravelin.o"
+  "drivers/interconnect/qcom/parrot.o"
+  "drivers/interconnect/qcom/ravelin.o"
+  "drivers/clk/qcom/videocc-parrot.o"
+)
 
-log "Building targets: ${TARGETS[*]}"
-make "${MAKE_ARGS[@]}" -j"$(nproc)" "${TARGETS[@]}"
+case "${BUILD_TARGET}" in
+  drivers_only)
+    log "Fast check: preparing headers + building ported drivers & DTB only..."
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" modules_prepare qcom/sm4450-qrd.dtb "${PORTED_DRIVERS[@]}" ${EXTRA_TARGETS}
+    cp -f "${OUT_DIR}/arch/arm64/boot/dts/qcom/sm4450-qrd.dtb" "${DIST_DIR}/"
+    ;;
+  bringup)
+    TARGETS=("Image" "qcom/sm4450-qrd.dtb" "${PORTED_DRIVERS[@]}")
+    [ -n "${EXTRA_TARGETS}" ] && TARGETS+=(${EXTRA_TARGETS})
+    log "Building targets: ${TARGETS[*]}"
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" "${TARGETS[@]}"
+    cp -f "${OUT_DIR}/arch/arm64/boot/Image" "${DIST_DIR}/"
+    cp -f "${OUT_DIR}/arch/arm64/boot/dts/qcom/sm4450-qrd.dtb" "${DIST_DIR}/"
+    strings "${DIST_DIR}/Image" | grep -m 1 "^Linux version "
+    ;;
+  image_only)
+    log "Building Image + qcom/sm4450-qrd.dtb..."
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" Image qcom/sm4450-qrd.dtb ${EXTRA_TARGETS}
+    cp -f "${OUT_DIR}/arch/arm64/boot/Image" "${DIST_DIR}/"
+    cp -f "${OUT_DIR}/arch/arm64/boot/dts/qcom/sm4450-qrd.dtb" "${DIST_DIR}/"
+    strings "${DIST_DIR}/Image" | grep -m 1 "^Linux version "
+    ;;
+esac
 
-# 5. Collect outputs
-cp -f "${OUT_DIR}/arch/arm64/boot/Image" "${DIST_DIR}/"
-cp -f "${OUT_DIR}/arch/arm64/boot/dts/qcom/sm4450-qrd.dtb" "${DIST_DIR}/"
+log "ccache stats:"
+ccache -s || true
 ls -lh "${DIST_DIR}/"
-strings "${DIST_DIR}/Image" | grep -m 1 "^Linux version "
