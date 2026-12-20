@@ -1,0 +1,93 @@
+name: Build SM4450 Kernel (android18-7.3)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_branch:
+        description: 'Branch in AltafYafai/android_kernel_xiaomi_sm4450_7.3'
+        required: true
+        default: 'bringup/android18-7.3'
+        type: string
+      lto_mode:
+        description: 'Clang LTO mode (use none for fast bring-up checks)'
+        required: true
+        default: 'none'
+        type: choice
+        options:
+          - none
+          - thin
+          - full
+      build_target:
+        description: 'Build target set'
+        required: true
+        default: 'bringup'
+        type: choice
+        options:
+          - bringup
+          - image_only
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Maximize disk space & add 8 GB swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+          sudo swapoff -a || true
+          sudo fallocate -l 8G /swapfile_build
+          sudo chmod 600 /swapfile_build
+          sudo mkswap /swapfile_build
+          sudo swapon /swapfile_build
+          df -h
+
+      - name: Checkout builder
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache cpio curl device-tree-compiler dwarves \
+            flex git kmod libelf-dev libssl-dev lld llvm lz4 python3 unzip xz-utils zstd
+
+      - name: Cache AOSP Clang r596125
+        uses: actions/cache@v4
+        with:
+          path: work/toolchain
+          key: sm4450-73-clang-r596125
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: sm4450-73-ccache-${{ inputs.lto_mode }}-${{ github.run_id }}
+          restore-keys: |
+            sm4450-73-ccache-${{ inputs.lto_mode }}-
+
+      - name: Build SM4450 7.3 Kernel
+        env:
+          KERNEL_REPO_TOKEN: ${{ secrets.KERNEL_REPO_TOKEN }}
+          KERNEL_BRANCH: ${{ inputs.kernel_branch }}
+          LTO_MODE: ${{ inputs.lto_mode }}
+          BUILD_TARGET: ${{ inputs.build_target }}
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_MAXSIZE: 2G
+          CCACHE_COMPRESS: 1
+        run: |
+          chmod +x build.sh
+          ./build.sh
+
+      - name: Save ccache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: sm4450-73-ccache-${{ inputs.lto_mode }}-${{ github.run_id }}
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sm4450-7.3-bringup-${{ github.run_number }}
+          path: dist/*
+          retention-days: 7
