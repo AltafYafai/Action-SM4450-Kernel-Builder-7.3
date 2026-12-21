@@ -176,7 +176,7 @@ for base in ravelin-sky-base.dts ravelin-sky-4gb-base.dts; do
   } > "${WORKDIR}/out/${base}.src"
   cpp -nostdinc -I"${WORKDIR}/kernel/include" -I"${WORKDIR}/devicetrees/qcom" -I"${WORKDIR}/devicetrees" -I"${BUILDER_DIR}/config" -undef -x assembler-with-cpp \
     "${WORKDIR}/out/${base}.src" "${WORKDIR}/out/${base}.pre"
-  dtc -I dts -O dtb "${DTC_FLAGS[@]}" -o "${DIST_DIR}/dtbs/${base%.dts}.dtb" "${WORKDIR}/out/${base}.pre"
+  dtc -@ -I dts -O dtb "${DTC_FLAGS[@]}" -o "${DIST_DIR}/dtbs/${base%.dts}.dtb" "${WORKDIR}/out/${base}.pre"
 done
 for ov in ravelin-sky-overlay.dtso ravelin-sky-4gb-overlay.dtso; do
   cpp -nostdinc -I"${WORKDIR}/kernel/include" -I"${WORKDIR}/devicetrees/qcom" -I"${WORKDIR}/devicetrees" -undef -x assembler-with-cpp \
