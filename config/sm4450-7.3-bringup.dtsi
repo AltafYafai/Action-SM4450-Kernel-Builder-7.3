@@ -3,18 +3,16 @@
  * android18-7.3-lts bring-up overrides for Xiaomi SM4450 (sky / ravelin).
  * Applied on top of the vendor ravelin-sky*-base.dts without modifying
  * the upstream devicetrees repository.
+ *
+ * Note: Do NOT add a second reserved-memory node at 0xb8000000 here;
+ * ravelin-sde-display.dtsi (in the working dtbo.img) already declares
+ * splash_region@b8000000, and colliding no-map nodes cause ABL to
+ * reject the DTB and kick straight to fastboot.
  */
 
 &soc {
 	qcom_ramoops {
 		compatible = "ramoops";
-	};
-};
-
-&reserved_memory {
-	cont_splash_mem: cont_splash_region@b8000000 {
-		reg = <0x0 0xb8000000 0x0 0x02b00000>;
-		no-map;
 	};
 };
 
@@ -30,7 +28,6 @@
 		height = <2460>;
 		stride = <(1080 * 4)>;
 		format = "a8r8g8b8";
-		memory-region = <&cont_splash_mem>;
 		status = "okay";
 	};
 };
