@@ -50,3 +50,5 @@ nvmem_qfprom.ko
 qcom_tsens.ko
 qcom-spmi-adc5.ko
 qcom-spmi-temp-alarm.ko
+phy-qcom-snps-femto-v2.ko
+dwc3-qcom-legacy.ko

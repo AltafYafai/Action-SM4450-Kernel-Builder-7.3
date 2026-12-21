@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * android18-7.3-lts bring-up overrides for Xiaomi SM4450 (sky / ravelin).
+ * Applied on top of the vendor ravelin-sky*-base.dts without modifying
+ * the upstream devicetrees repository.
+ */
+
+&soc {
+	qcom_ramoops {
+		compatible = "ramoops";
+	};
+};
+
+&reserved_memory {
+	cont_splash_mem: cont_splash_region@b8000000 {
+		reg = <0x0 0xb8000000 0x0 0x02b00000>;
+		no-map;
+	};
+};
+
+&chosen {
+	#address-cells = <2>;
+	#size-cells = <2>;
+	ranges;
+
+	framebuffer0: framebuffer@b8000000 {
+		compatible = "simple-framebuffer";
+		reg = <0x0 0xb8000000 0x0 0x00a22880>;
+		width = <1080>;
+		height = <2460>;
+		stride = <(1080 * 4)>;
+		format = "a8r8g8b8";
+		memory-region = <&cont_splash_mem>;
+		status = "okay";
+	};
+};
+
+/* Native 7.3 phy-qcom-snps-femto-v2 (HS USB2 PHY) */
+&usb2_phy0 {
+	compatible = "qcom,usb-snps-femto-v2-phy";
+	reg = <0x88e3000 0x11c>;
+	reg-names = "hsusb_phy_base";
+
+	vdda-pll-supply = <&L5B>;
+	clocks = <&rpmhcc RPMH_CXO_CLK>;
+	clock-names = "ref";
+};
+
+/* Native 7.3 dwc3-qcom-legacy (USB2 HS peripheral mode first) */
+&usb0 {
+	compatible = "qcom,dwc3";
+	reg = <0xa6f8800 0x400>;
+	reg-names = "qscratch_base";
+
+	interconnect-names = "usb-ddr", "apps-usb";
+	interconnects = <&aggre2_noc MASTER_USB3_0 &mc_virt SLAVE_EBI1>,
+			<&gem_noc MASTER_APPSS_PROC &cnoc2 SLAVE_USB3_0>;
+
+	qcom,select-utmi-as-pipe-clk;
+	/delete-property/ extcon;
+	/delete-property/ usb-role-switch;
+};
+
+&dwc3_0 {
+	phys = <&usb2_phy0>;
+	phy-names = "usb2-phy";
+	/delete-property/ usb-phy;
+	/delete-property/ usb-role-switch;
+	dr_mode = "peripheral";
+	maximum-speed = "high-speed";
+};
