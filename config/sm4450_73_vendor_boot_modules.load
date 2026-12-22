@@ -8,6 +8,7 @@ pinctrl-ravelin.ko
 cmd-db.ko
 qcom_rpmh.ko
 clk-rpmh.ko
+qcom-ipcc.ko
 qcom_smem.ko
 smp2p.ko
 qcom_aoss.ko
@@ -43,6 +44,7 @@ cqhci.ko
 qcom-pdc.ko
 qcom-spmi-pmic.ko
 qcom-rpmh-regulator.ko
+qcom-gdsc-regulator.ko
 qcom-pon.ko
 pm8941-pwrkey.ko
 rtc-pm8xxx.ko
