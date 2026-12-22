@@ -37,6 +37,7 @@
 	compatible = "qcom,usb-snps-femto-v2-phy";
 	reg = <0x88e3000 0x11c>;
 	reg-names = "hsusb_phy_base";
+	#phy-cells = <0>;
 
 	vdda-pll-supply = <&L5B>;
 	clocks = <&rpmhcc RPMH_CXO_CLK>;
