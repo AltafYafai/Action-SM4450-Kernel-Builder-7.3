@@ -49,6 +49,10 @@
 	reg = <0xa6f8800 0x400>;
 	reg-names = "qscratch_base";
 
+	/* GCC_USB30_PRIM_GDSC (2) in qcom,sm4450-gcc.h */
+	power-domains = <&gcc 2>;
+	/delete-property/ USB3_GDSC-supply;
+
 	interconnect-names = "usb-ddr", "apps-usb";
 	interconnects = <&aggre2_noc MASTER_USB3_0 &mc_virt SLAVE_EBI1>,
 			<&gem_noc MASTER_APPSS_PROC &cnoc2 SLAVE_USB3_0>;
@@ -56,6 +60,13 @@
 	qcom,select-utmi-as-pipe-clk;
 	/delete-property/ extcon;
 	/delete-property/ usb-role-switch;
+};
+
+/* Native 7.3 ufs-qcom: replace downstream gdsc-regulator with GCC genpd */
+&ufshc_mem {
+	/* GCC_UFS_PHY_GDSC (1) in qcom,sm4450-gcc.h */
+	power-domains = <&gcc 1>;
+	/delete-property/ vdd-hba-supply;
 };
 
 &dwc3_0 {
