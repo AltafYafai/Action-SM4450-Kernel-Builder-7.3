@@ -43,10 +43,18 @@ on:
         default: 'https://github.com/AltafYafai/Action-SM4450-Kernel-Builder/releases/download/test-aosp-repack-19/vendor_boot.img'
         type: string
       upload_artifact:
-        description: 'Upload dist/ artifact (disable for faster iteration)'
+        description: 'Upload dist/ artifact (slower download; prefer publish_release)'
         required: false
         default: false
         type: boolean
+      publish_release:
+        description: 'Publish dist/ as a GitHub Release (fast direct CDN download)'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -120,3 +128,45 @@ jobs:
           name: sm4450-7.3-${{ inputs.build_target }}-${{ github.run_number }}
           path: dist/*
           retention-days: 7
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ci-${{ github.run_number }}
+          ZIP_NAME: sm4450-7.3-${{ inputs.build_target }}-${{ github.run_number }}.zip
+          BUILD_TARGET: ${{ inputs.build_target }}
+          KERNEL_BRANCH: ${{ inputs.kernel_branch }}
+          LTO_MODE: ${{ inputs.lto_mode }}
+        run: |
+          rm -rf release_assets
+          mkdir -p release_assets
+          python3 - "dist" "release_assets/${ZIP_NAME}" <<'PYEOF'
+          import os, sys, zipfile
+          src, dst = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as zf:
+              for root, dirs, files in os.walk(src):
+                  dirs.sort()
+                  for name in sorted(files):
+                      full = os.path.join(root, name)
+                      rel = os.path.relpath(full, src)
+                      zf.write(full, rel)
+          print(f"Created {dst} ({os.path.getsize(dst)} bytes)")
+          PYEOF
+          for f in boot.img vendor_boot.img dtbo.img; do
+            if [ -f "dist/${f}" ]; then
+              cp -f "dist/${f}" "release_assets/${f}"
+            fi
+          done
+          KSHA="$(git -C work/kernel rev-parse --short HEAD 2>/dev/null || echo unknown)"
+          KVER="$(cat work/out/include/config/kernel.release 2>/dev/null || echo unknown)"
+          NOTES="Target: \`${BUILD_TARGET}\` | Branch: \`${KERNEL_BRANCH}\` | Kernel: \`${KSHA}\` (\`${KVER}\`) | LTO: \`${LTO_MODE}\` | Run: #${{ github.run_number }}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release_assets/* --clobber
+          else
+            gh release create "${TAG}" release_assets/* \
+              --title "SM4450 7.3 ${BUILD_TARGET} #${{ github.run_number }}" \
+              --notes "${NOTES}" \
+              --prerelease
+          fi
+          ls -lh release_assets/
