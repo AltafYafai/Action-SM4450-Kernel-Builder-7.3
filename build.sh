@@ -194,10 +194,17 @@ if [ "${BUILD_TARGET}" = "bootimg" ]; then
     rm -rf "${TOOLS_DIR}/mkbootimg"
     git clone --depth=1 --single-branch "https://android.googlesource.com/platform/system/tools/mkbootimg" "${TOOLS_DIR}/mkbootimg"
   fi
-  if [ ! -f "${TOOLS_DIR}/mkdtboimg.py" ]; then
+  if [ ! -s "${TOOLS_DIR}/mkdtboimg.py" ]; then
     log "Fetching AOSP mkdtboimg.py..."
-    curl -fsSL "https://android.googlesource.com/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT" \
-      | base64 -d > "${TOOLS_DIR}/mkdtboimg.py"
+    rm -f "${TOOLS_DIR}/mkdtboimg.py"
+    if ! (set -o pipefail; curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
+        "https://android.googlesource.com/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT" \
+        | base64 -d > "${TOOLS_DIR}/mkdtboimg.py"); then
+      log "curl failed, cloning platform/system/libufdt fallback..."
+      rm -rf "${TOOLS_DIR}/libufdt" "${TOOLS_DIR}/mkdtboimg.py"
+      git clone --depth=1 --single-branch "https://android.googlesource.com/platform/system/libufdt" "${TOOLS_DIR}/libufdt"
+      cp "${TOOLS_DIR}/libufdt/utils/src/mkdtboimg.py" "${TOOLS_DIR}/mkdtboimg.py"
+    fi
     chmod +x "${TOOLS_DIR}/mkdtboimg.py"
   fi
 
