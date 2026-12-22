@@ -67,9 +67,23 @@
 	/* GCC_UFS_PHY_GDSC (1) in qcom,sm4450-gcc.h */
 	power-domains = <&gcc 1>;
 	/delete-property/ vdd-hba-supply;
+
+	/*
+	 * Temporary bring-up workaround: strip SMMU bindings until ARM_SMMU /
+	 * qcom,qsmmu-v500 probe deferral is fixed on android18-7.3-lts.
+	 */
+	/delete-property/ iommus;
+	/delete-property/ qcom,iommu-dma;
+	/delete-property/ qcom,iommu-dma-addr-pool;
+	/delete-property/ qcom,iommu-geometry;
 };
 
 &dwc3_0 {
+	/* Temporary bring-up workaround: strip SMMU bindings (same as ufshc_mem). */
+	/delete-property/ iommus;
+	/delete-property/ qcom,iommu-dma;
+	/delete-property/ memory-region;
+
 	phys = <&usb2_phy0>;
 	phy-names = "usb2-phy";
 	/delete-property/ usb-phy;

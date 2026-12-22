@@ -308,7 +308,35 @@ PYEOF
     cp -f "${BUILDER_DIR}/config/modules.blocklist" "${VRAM_STAGE}/lib/modules/modules.blocklist"
   fi
 
-  (cd "${VRAM_STAGE}" && find . | cpio -o -H newc -R 0:0 --quiet | lz4 -l -12 --favor-decSpeed > "${SVBOOT_UNPACK}/vendor_ramdisk00")
+  # Pack ramdisk with lib/ before system/ and lz4 -l -12 -c (system/-first
+  # ordering and --favor-decSpeed were observed kicking ABL straight to fastboot).
+  chmod 0755 "${VRAM_STAGE}"
+  (cd "${VRAM_STAGE}" && python3 -c '
+import os, sys
+def emit(path):
+    sys.stdout.buffer.write(path.encode() + b"\0")
+emit(".")
+def walk_entry(top):
+    if os.path.isdir(top) and not os.path.islink(top):
+        for dirpath, dirnames, filenames in os.walk(top):
+            dirnames.sort()
+            filenames.sort()
+            emit(dirpath)
+            for name in dirnames:
+                p = os.path.join(dirpath, name)
+                if os.path.islink(p):
+                    emit(p)
+            for name in filenames:
+                emit(os.path.join(dirpath, name))
+    else:
+        emit(top)
+entries = sorted(os.listdir("."))
+if "lib" in entries:
+    walk_entry("lib")
+for e in entries:
+    if e != "lib":
+        walk_entry(e)
+' | cpio -o -0 -H newc -R 0:0 --quiet | lz4 -l -12 -c > "${SVBOOT_UNPACK}/vendor_ramdisk00")
   cp -f "${DIST_DIR}/dtb" "${SVBOOT_UNPACK}/dtb"
 
   log "Repacking vendor_boot.img (base header/cmdline + 7.3.5 dtb + 7.3.5 modules)..."
