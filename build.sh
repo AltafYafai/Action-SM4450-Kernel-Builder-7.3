@@ -365,8 +365,8 @@ for e in entries:
   )
   [ -f "${SBOOT_UNPACK}/kernel" ] || { echo "ERROR: base boot.img unpack failed" >&2; exit 1; }
   cp -f "${DIST_DIR}/Image" "${SBOOT_UNPACK}/kernel"
-  log "Repacking boot.img (base header/ramdisk + 7.3.5 Image, os_patch_level=2026-08)..."
-  python3 "${TOOLS_DIR}/mkbootimg/mkbootimg.py" "${BOOT_ARGS[@]}" --os_patch_level 2026-08 --output "${DIST_DIR}/boot.img"
+  log "Repacking boot.img (base header/ramdisk + 7.3.5 Image)..."
+  python3 "${TOOLS_DIR}/mkbootimg/mkbootimg.py" "${BOOT_ARGS[@]}" --output "${DIST_DIR}/boot.img"
 
   rm -f "${DIST_DIR}/dtb"
   log "Gate 2 images:"
