@@ -9,6 +9,7 @@ cmd-db.ko
 qcom_rpmh.ko
 clk-rpmh.ko
 qcom-ipcc.ko
+qcom_hwspinlock.ko
 qcom_smem.ko
 msm_qmp.ko
 tmecom-intf.ko
