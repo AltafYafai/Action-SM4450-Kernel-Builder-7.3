@@ -1,0 +1,1282 @@
+diff --git a/qcom/opensource/graphics-kernel/adreno.c b/qcom/opensource/graphics-kernel/adreno.c
+index a70c238..26f2a97 100644
+--- a/qcom/opensource/graphics-kernel/adreno.c
++++ b/qcom/opensource/graphics-kernel/adreno.c
+@@ -3774,11 +3774,9 @@ static int adreno_probe(struct platform_device *pdev)
+ 			&adreno_ops, match);
+ }
+ 
+-static int adreno_remove(struct platform_device *pdev)
++static void adreno_remove(struct platform_device *pdev)
+ {
+ 	component_master_del(&pdev->dev, &adreno_ops);
+-
+-	return 0;
+ }
+ 
+ #if IS_ENABLED(CONFIG_QCOM_KGSL_HIBERNATION)
+diff --git a/qcom/opensource/graphics-kernel/adreno_a5xx.c b/qcom/opensource/graphics-kernel/adreno_a5xx.c
+index 19369d1..663f092 100644
+--- a/qcom/opensource/graphics-kernel/adreno_a5xx.c
++++ b/qcom/opensource/graphics-kernel/adreno_a5xx.c
+@@ -2372,7 +2372,7 @@ static bool a5xx_is_hw_collapsible(struct adreno_device *adreno_dev)
+ static void a5xx_remove(struct adreno_device *adreno_dev)
+ {
+ 	if (adreno_preemption_feature_set(adreno_dev))
+-		del_timer(&adreno_dev->preempt.timer);
++		timer_delete(&adreno_dev->preempt.timer);
+ }
+ 
+ static void a5xx_power_stats(struct adreno_device *adreno_dev,
+diff --git a/qcom/opensource/graphics-kernel/adreno_a5xx_preempt.c b/qcom/opensource/graphics-kernel/adreno_a5xx_preempt.c
+index 5dffcd0..8a0b61f 100644
+--- a/qcom/opensource/graphics-kernel/adreno_a5xx_preempt.c
++++ b/qcom/opensource/graphics-kernel/adreno_a5xx_preempt.c
+@@ -73,7 +73,7 @@ static void _a5xx_preemption_done(struct adreno_device *adreno_dev)
+ 		return;
+ 	}
+ 
+-	del_timer_sync(&adreno_dev->preempt.timer);
++	timer_delete_sync(&adreno_dev->preempt.timer);
+ 
+ 	trace_adreno_preempt_done(adreno_dev->cur_rb->id, adreno_dev->next_rb->id, 0, 0);
+ 
+@@ -204,7 +204,7 @@ void a5xx_preemption_trigger(struct adreno_device *adreno_dev)
+ 	}
+ 
+ 	/* Turn off the dispatcher timer */
+-	del_timer(&adreno_dev->dispatcher.timer);
++	timer_delete(&adreno_dev->dispatcher.timer);
+ 
+ 	/*
+ 	 * This is the most critical section - we need to take care not to race
+@@ -279,7 +279,7 @@ void a5xx_preempt_callback(struct adreno_device *adreno_dev, int bit)
+ 		return;
+ 	}
+ 
+-	del_timer(&adreno_dev->preempt.timer);
++	timer_delete(&adreno_dev->preempt.timer);
+ 
+ 	trace_adreno_preempt_done(adreno_dev->cur_rb->id, adreno_dev->next_rb->id, 0, 0);
+ 
+diff --git a/qcom/opensource/graphics-kernel/adreno_a6xx.c b/qcom/opensource/graphics-kernel/adreno_a6xx.c
+index f83ca96..91889dc 100644
+--- a/qcom/opensource/graphics-kernel/adreno_a6xx.c
++++ b/qcom/opensource/graphics-kernel/adreno_a6xx.c
+@@ -2131,7 +2131,7 @@ u64 a6xx_read_alwayson(struct adreno_device *adreno_dev)
+ static void a6xx_remove(struct adreno_device *adreno_dev)
+ {
+ 	if (adreno_preemption_feature_set(adreno_dev))
+-		del_timer(&adreno_dev->preempt.timer);
++		timer_delete(&adreno_dev->preempt.timer);
+ }
+ 
+ static void a6xx_read_bus_stats(struct kgsl_device *device,
+diff --git a/qcom/opensource/graphics-kernel/adreno_a6xx_gmu.c b/qcom/opensource/graphics-kernel/adreno_a6xx_gmu.c
+index 7957247..c8593e6 100644
+--- a/qcom/opensource/graphics-kernel/adreno_a6xx_gmu.c
++++ b/qcom/opensource/graphics-kernel/adreno_a6xx_gmu.c
+@@ -9,6 +9,7 @@
+ #include <linux/component.h>
+ #include <linux/delay.h>
+ #include <linux/dma-map-ops.h>
++#include <linux/vmalloc.h>
+ #include <linux/firmware.h>
+ #include <linux/interconnect.h>
+ #include <linux/io.h>
+@@ -3398,7 +3399,7 @@ no_gx_power:
+ 
+ 	clear_bit(GMU_PRIV_GPU_STARTED, &gmu->flags);
+ 
+-	del_timer_sync(&device->idle_timer);
++	timer_delete_sync(&device->idle_timer);
+ 
+ 	kgsl_pwrscale_sleep(device);
+ 
+@@ -3782,10 +3783,9 @@ static int a6xx_gmu_probe_dev(struct platform_device *pdev)
+ 	return component_add(&pdev->dev, &a6xx_gmu_component_ops);
+ }
+ 
+-static int a6xx_gmu_remove_dev(struct platform_device *pdev)
++static void a6xx_gmu_remove_dev(struct platform_device *pdev)
+ {
+ 	component_del(&pdev->dev, &a6xx_gmu_component_ops);
+-	return 0;
+ }
+ 
+ static const struct of_device_id a6xx_gmu_match_table[] = {
+diff --git a/qcom/opensource/graphics-kernel/adreno_a6xx_hwsched.c b/qcom/opensource/graphics-kernel/adreno_a6xx_hwsched.c
+index 7a15da0..244e814 100644
+--- a/qcom/opensource/graphics-kernel/adreno_a6xx_hwsched.c
++++ b/qcom/opensource/graphics-kernel/adreno_a6xx_hwsched.c
+@@ -660,7 +660,7 @@ no_gx_power:
+ 
+ 	clear_bit(GMU_PRIV_GPU_STARTED, &gmu->flags);
+ 
+-	del_timer_sync(&device->idle_timer);
++	timer_delete_sync(&device->idle_timer);
+ 
+ 	kgsl_pwrscale_sleep(device);
+ 
+diff --git a/qcom/opensource/graphics-kernel/adreno_a6xx_hwsched_hfi.c b/qcom/opensource/graphics-kernel/adreno_a6xx_hwsched_hfi.c
+index e539ef2..06d8dff 100644
+--- a/qcom/opensource/graphics-kernel/adreno_a6xx_hwsched_hfi.c
++++ b/qcom/opensource/graphics-kernel/adreno_a6xx_hwsched_hfi.c
+@@ -1933,7 +1933,7 @@ int a6xx_hwsched_send_recurring_cmdobj(struct adreno_device *adreno_dev,
+ 	if (test_bit(CMDOBJ_RECURRING_STOP, &cmdobj->priv)) {
+ 		adreno_hwsched_retire_cmdobj(hwsched, hwsched->recurring_cmdobj);
+ 		hwsched->recurring_cmdobj = NULL;
+-		del_timer_sync(&hwsched->lsr_timer);
++		timer_delete_sync(&hwsched->lsr_timer);
+ 		if (active)
+ 			adreno_active_count_put(adreno_dev);
+ 		active = false;
+diff --git a/qcom/opensource/graphics-kernel/adreno_a6xx_preempt.c b/qcom/opensource/graphics-kernel/adreno_a6xx_preempt.c
+index 2d5d692..2854277 100644
+--- a/qcom/opensource/graphics-kernel/adreno_a6xx_preempt.c
++++ b/qcom/opensource/graphics-kernel/adreno_a6xx_preempt.c
+@@ -135,7 +135,7 @@ static void _a6xx_preemption_done(struct adreno_device *adreno_dev)
+ 	 */
+ 	_power_collapse_set(adreno_dev, false);
+ 
+-	del_timer_sync(&adreno_dev->preempt.timer);
++	timer_delete_sync(&adreno_dev->preempt.timer);
+ 
+ 	kgsl_regread(device,  A6XX_CP_CONTEXT_SWITCH_LEVEL_STATUS, &status);
+ 
+@@ -270,7 +270,7 @@ void a6xx_preemption_trigger(struct adreno_device *adreno_dev, bool atomic)
+ 	}
+ 
+ 	/* Turn off the dispatcher timer */
+-	del_timer(&adreno_dev->dispatcher.timer);
++	timer_delete(&adreno_dev->dispatcher.timer);
+ 
+ 	/*
+ 	 * This is the most critical section - we need to take care not to race
+@@ -394,7 +394,7 @@ void a6xx_preemption_trigger(struct adreno_device *adreno_dev, bool atomic)
+ 	if (a6xx_fenced_write(adreno_dev, A6XX_CP_CONTEXT_SWITCH_CNTL, cntl,
+ 					FENCE_STATUS_WRITEDROPPED1_MASK)) {
+ 		adreno_dev->next_rb = NULL;
+-		del_timer(&adreno_dev->preempt.timer);
++		timer_delete(&adreno_dev->preempt.timer);
+ 		goto err;
+ 	}
+ 
+@@ -449,7 +449,7 @@ void a6xx_preemption_callback(struct adreno_device *adreno_dev, int bit)
+ 	 */
+ 	_power_collapse_set(adreno_dev, false);
+ 
+-	del_timer(&adreno_dev->preempt.timer);
++	timer_delete(&adreno_dev->preempt.timer);
+ 
+ 	kgsl_regread(device, A6XX_CP_CONTEXT_SWITCH_LEVEL_STATUS, &status);
+ 
+diff --git a/qcom/opensource/graphics-kernel/adreno_a6xx_rgmu.c b/qcom/opensource/graphics-kernel/adreno_a6xx_rgmu.c
+index c8c0da3..464cb7b 100644
+--- a/qcom/opensource/graphics-kernel/adreno_a6xx_rgmu.c
++++ b/qcom/opensource/graphics-kernel/adreno_a6xx_rgmu.c
+@@ -1065,7 +1065,7 @@ no_gx_power:
+ 
+ 	clear_bit(RGMU_PRIV_GPU_STARTED, &rgmu->flags);
+ 
+-	del_timer_sync(&device->idle_timer);
++	timer_delete_sync(&device->idle_timer);
+ 
+ 	kgsl_pwrscale_sleep(device);
+ 
+@@ -1372,10 +1372,9 @@ static int a6xx_rgmu_probe_dev(struct platform_device *pdev)
+ 	return component_add(&pdev->dev, &a6xx_rgmu_component_ops);
+ }
+ 
+-static int a6xx_rgmu_remove_dev(struct platform_device *pdev)
++static void a6xx_rgmu_remove_dev(struct platform_device *pdev)
+ {
+ 	component_del(&pdev->dev, &a6xx_rgmu_component_ops);
+-	return 0;
+ }
+ 
+ static const struct of_device_id a6xx_rgmu_match_table[] = {
+diff --git a/qcom/opensource/graphics-kernel/adreno_cp_parser.c b/qcom/opensource/graphics-kernel/adreno_cp_parser.c
+index 1bda13c..e11371a 100644
+--- a/qcom/opensource/graphics-kernel/adreno_cp_parser.c
++++ b/qcom/opensource/graphics-kernel/adreno_cp_parser.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include <linux/slab.h>
++#include <linux/vmalloc.h>
+ 
+ #include "adreno.h"
+ #include "adreno_cp_parser.h"
+diff --git a/qcom/opensource/graphics-kernel/adreno_dispatch.c b/qcom/opensource/graphics-kernel/adreno_dispatch.c
+index b8d6a7b..f78f4f9 100644
+--- a/qcom/opensource/graphics-kernel/adreno_dispatch.c
++++ b/qcom/opensource/graphics-kernel/adreno_dispatch.c
+@@ -1964,14 +1964,14 @@ static int dispatcher_do_fault(struct adreno_device *adreno_dev)
+ 	}
+ 
+ 	/* Turn off all the timers */
+-	del_timer_sync(&dispatcher->timer);
++	timer_delete_sync(&dispatcher->timer);
+ 
+ 	/*
+ 	 * Deleting uninitialized timer will block for ever on kernel debug
+ 	 * disable build. Hence skip del timer if it is not initialized.
+ 	 */
+ 	if (adreno_is_preemption_enabled(adreno_dev))
+-		del_timer_sync(&adreno_dev->preempt.timer);
++		timer_delete_sync(&adreno_dev->preempt.timer);
+ 
+ 	if (gx_on)
+ 		adreno_readreg64(adreno_dev, ADRENO_REG_CP_RB_BASE,
+@@ -2430,7 +2430,7 @@ void adreno_dispatcher_stop(struct adreno_device *adreno_dev)
+ {
+ 	struct adreno_dispatcher *dispatcher = &adreno_dev->dispatcher;
+ 
+-	del_timer_sync(&dispatcher->timer);
++	timer_delete_sync(&dispatcher->timer);
+ }
+ 
+ /* Return the ringbuffer that matches the draw context priority */
+@@ -2548,7 +2548,7 @@ static void adreno_dispatcher_close(struct adreno_device *adreno_dev)
+ 	struct adreno_ringbuffer *rb;
+ 
+ 	mutex_lock(&dispatcher->mutex);
+-	del_timer_sync(&dispatcher->timer);
++	timer_delete_sync(&dispatcher->timer);
+ 
+ 	FOR_EACH_RINGBUFFER(adreno_dev, rb, i) {
+ 		struct adreno_dispatcher_drawqueue *dispatch_q =
+diff --git a/qcom/opensource/graphics-kernel/adreno_gen7.c b/qcom/opensource/graphics-kernel/adreno_gen7.c
+index 4dbf634..894ec35 100644
+--- a/qcom/opensource/graphics-kernel/adreno_gen7.c
++++ b/qcom/opensource/graphics-kernel/adreno_gen7.c
+@@ -2137,7 +2137,7 @@ static void gen7_remove(struct adreno_device *adreno_dev)
+ 	/* Make sure timer is initialized, otherwise WARN_ON is generated */
+ 	if (adreno_preemption_feature_set(adreno_dev) &&
+ 	    (test_bit(GMU_PRIV_FIRST_BOOT_DONE, &gmu->flags)))
+-		del_timer(&adreno_dev->preempt.timer);
++		timer_delete(&adreno_dev->preempt.timer);
+ }
+ 
+ static void gen7_read_bus_stats(struct kgsl_device *device,
+diff --git a/qcom/opensource/graphics-kernel/adreno_gen7_gmu.c b/qcom/opensource/graphics-kernel/adreno_gen7_gmu.c
+index b8dc373..89c3f7b 100644
+--- a/qcom/opensource/graphics-kernel/adreno_gen7_gmu.c
++++ b/qcom/opensource/graphics-kernel/adreno_gen7_gmu.c
+@@ -9,6 +9,7 @@
+ #include <linux/component.h>
+ #include <linux/delay.h>
+ #include <linux/dma-map-ops.h>
++#include <linux/vmalloc.h>
+ #include <linux/firmware.h>
+ #include <linux/interconnect.h>
+ #include <linux/io.h>
+@@ -3025,7 +3026,7 @@ no_gx_power:
+ 
+ 	clear_bit(GMU_PRIV_GPU_STARTED, &gmu->flags);
+ 
+-	del_timer_sync(&device->idle_timer);
++	timer_delete_sync(&device->idle_timer);
+ 
+ 	kgsl_pwrscale_sleep(device);
+ 
+@@ -3406,10 +3407,9 @@ static int gen7_gmu_probe_dev(struct platform_device *pdev)
+ 	return component_add(&pdev->dev, &gen7_gmu_component_ops);
+ }
+ 
+-static int gen7_gmu_remove_dev(struct platform_device *pdev)
++static void gen7_gmu_remove_dev(struct platform_device *pdev)
+ {
+ 	component_del(&pdev->dev, &gen7_gmu_component_ops);
+-	return 0;
+ }
+ 
+ static const struct of_device_id gen7_gmu_match_table[] = {
+diff --git a/qcom/opensource/graphics-kernel/adreno_gen7_hwsched.c b/qcom/opensource/graphics-kernel/adreno_gen7_hwsched.c
+index 635be1b..f7dc680 100644
+--- a/qcom/opensource/graphics-kernel/adreno_gen7_hwsched.c
++++ b/qcom/opensource/graphics-kernel/adreno_gen7_hwsched.c
+@@ -47,7 +47,7 @@ static void _wakeup_hw_fence_waiters(struct adreno_device *adreno_dev, u32 fault
+ 
+ 	wake_up_all(&hfi->hw_fence.unack_wq);
+ 
+-	del_timer_sync(&hfi->hw_fence_timer);
++	timer_delete_sync(&hfi->hw_fence_timer);
+ }
+ 
+ void gen7_hwsched_fault(struct adreno_device *adreno_dev, u32 fault)
+@@ -931,7 +931,7 @@ no_gx_power:
+ 
+ 	clear_bit(GMU_PRIV_GPU_STARTED, &gmu->flags);
+ 
+-	del_timer_sync(&device->idle_timer);
++	timer_delete_sync(&device->idle_timer);
+ 
+ 	kgsl_pwrscale_sleep(device);
+ 
+diff --git a/qcom/opensource/graphics-kernel/adreno_gen7_hwsched_hfi.c b/qcom/opensource/graphics-kernel/adreno_gen7_hwsched_hfi.c
+index bae34ae..789fd7d 100644
+--- a/qcom/opensource/graphics-kernel/adreno_gen7_hwsched_hfi.c
++++ b/qcom/opensource/graphics-kernel/adreno_gen7_hwsched_hfi.c
+@@ -824,9 +824,6 @@ static void set_fence_signal_bit(struct adreno_device *adreno_dev,
+ 	char name[KGSL_FENCE_NAME_LEN];
+ 	char value[32] = "unknown";
+ 
+-	if (fence->ops->timeline_value_str)
+-		fence->ops->timeline_value_str(fence, value, sizeof(value));
+-
+ 	if (test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &fence->flags)) {
+ 		dev_err(gmu_pdev_dev,
+ 			"GMU is waiting for signaled fence(ctx:%llu seqno:%llu value:%s)\n",
+@@ -1215,7 +1212,7 @@ static void process_hw_fence_ack(struct adreno_device *adreno_dev, u32 received_
+ 
+ 	spin_unlock(&hfi->hw_fence.lock);
+ 
+-	del_timer_sync(&hfi->hw_fence_timer);
++	timer_delete_sync(&hfi->hw_fence_timer);
+ 
+ 	/*
+ 	 * We need to handle the deferred context in another thread so that we can unblock the f2h
+@@ -3756,7 +3753,7 @@ int gen7_hwsched_send_recurring_cmdobj(struct adreno_device *adreno_dev,
+ 
+ 	if (test_bit(CMDOBJ_RECURRING_STOP, &cmdobj->priv)) {
+ 		adreno_hwsched_retire_cmdobj(hwsched, hwsched->recurring_cmdobj);
+-		del_timer_sync(&hwsched->lsr_timer);
++		timer_delete_sync(&hwsched->lsr_timer);
+ 		hwsched->recurring_cmdobj = NULL;
+ 		if (active)
+ 			adreno_active_count_put(adreno_dev);
+diff --git a/qcom/opensource/graphics-kernel/adreno_gen7_preempt.c b/qcom/opensource/graphics-kernel/adreno_gen7_preempt.c
+index bf19d17..5e6571a 100644
+--- a/qcom/opensource/graphics-kernel/adreno_gen7_preempt.c
++++ b/qcom/opensource/graphics-kernel/adreno_gen7_preempt.c
+@@ -106,7 +106,7 @@ static void _gen7_preemption_done(struct adreno_device *adreno_dev)
+ 
+ 	adreno_dev->preempt.count++;
+ 
+-	del_timer_sync(&adreno_dev->preempt.timer);
++	timer_delete_sync(&adreno_dev->preempt.timer);
+ 
+ 	kgsl_regread(device, GEN7_CP_CONTEXT_SWITCH_LEVEL_STATUS, &status);
+ 
+@@ -242,7 +242,7 @@ void gen7_preemption_trigger(struct adreno_device *adreno_dev, bool atomic)
+ 	}
+ 
+ 	/* Turn off the dispatcher timer */
+-	del_timer(&adreno_dev->dispatcher.timer);
++	timer_delete(&adreno_dev->dispatcher.timer);
+ 
+ 	/*
+ 	 * This is the most critical section - we need to take care not to race
+@@ -370,7 +370,7 @@ void gen7_preemption_trigger(struct adreno_device *adreno_dev, bool atomic)
+ 	if (gen7_fenced_write(adreno_dev, GEN7_CP_CONTEXT_SWITCH_CNTL, cntl,
+ 					FENCE_STATUS_WRITEDROPPED1_MASK)) {
+ 		adreno_dev->next_rb = NULL;
+-		del_timer(&adreno_dev->preempt.timer);
++		timer_delete(&adreno_dev->preempt.timer);
+ 		goto err;
+ 	}
+ 
+@@ -425,7 +425,7 @@ void gen7_preemption_callback(struct adreno_device *adreno_dev, int bit)
+ 	 */
+ 	_power_collapse_set(adreno_dev, false);
+ 
+-	del_timer(&adreno_dev->preempt.timer);
++	timer_delete(&adreno_dev->preempt.timer);
+ 
+ 	kgsl_regread(device, GEN7_CP_CONTEXT_SWITCH_LEVEL_STATUS, &status);
+ 
+diff --git a/qcom/opensource/graphics-kernel/adreno_gen8.c b/qcom/opensource/graphics-kernel/adreno_gen8.c
+index 5395935..837e3c7 100644
+--- a/qcom/opensource/graphics-kernel/adreno_gen8.c
++++ b/qcom/opensource/graphics-kernel/adreno_gen8.c
+@@ -2739,7 +2739,7 @@ static int gen8_lpac_store(struct adreno_device *adreno_dev, bool enable)
+ static void gen8_remove(struct adreno_device *adreno_dev)
+ {
+ 	if (adreno_preemption_feature_set(adreno_dev))
+-		del_timer(&adreno_dev->preempt.timer);
++		timer_delete(&adreno_dev->preempt.timer);
+ }
+ 
+ static void gen8_read_bus_stats(struct kgsl_device *device,
+diff --git a/qcom/opensource/graphics-kernel/adreno_gen8_gmu.c b/qcom/opensource/graphics-kernel/adreno_gen8_gmu.c
+index 0680515..9ca259b 100644
+--- a/qcom/opensource/graphics-kernel/adreno_gen8_gmu.c
++++ b/qcom/opensource/graphics-kernel/adreno_gen8_gmu.c
+@@ -9,6 +9,7 @@
+ #include <linux/component.h>
+ #include <linux/delay.h>
+ #include <linux/dma-map-ops.h>
++#include <linux/vmalloc.h>
+ #include <linux/firmware.h>
+ #include <linux/interconnect.h>
+ #include <linux/io.h>
+@@ -2814,7 +2815,7 @@ no_gx_power:
+ 
+ 	clear_bit(GMU_PRIV_GPU_STARTED, &gmu->flags);
+ 
+-	del_timer_sync(&device->idle_timer);
++	timer_delete_sync(&device->idle_timer);
+ 
+ 	kgsl_pwrscale_sleep(device);
+ 
+@@ -3188,10 +3189,9 @@ static int gen8_gmu_probe_dev(struct platform_device *pdev)
+ 	return component_add(&pdev->dev, &gen8_gmu_component_ops);
+ }
+ 
+-static int gen8_gmu_remove_dev(struct platform_device *pdev)
++static void gen8_gmu_remove_dev(struct platform_device *pdev)
+ {
+ 	component_del(&pdev->dev, &gen8_gmu_component_ops);
+-	return 0;
+ }
+ 
+ static const struct of_device_id gen8_gmu_match_table[] = {
+diff --git a/qcom/opensource/graphics-kernel/adreno_gen8_hwsched.c b/qcom/opensource/graphics-kernel/adreno_gen8_hwsched.c
+index 9098962..e22aaa1 100644
+--- a/qcom/opensource/graphics-kernel/adreno_gen8_hwsched.c
++++ b/qcom/opensource/graphics-kernel/adreno_gen8_hwsched.c
+@@ -48,7 +48,7 @@ static void _wakeup_hw_fence_waiters(struct adreno_device *adreno_dev, u32 fault
+ 
+ 	wake_up_all(&hfi->hw_fence.unack_wq);
+ 
+-	del_timer_sync(&hfi->hw_fence_timer);
++	timer_delete_sync(&hfi->hw_fence_timer);
+ }
+ 
+ void gen8_hwsched_fault(struct adreno_device *adreno_dev, u32 fault)
+@@ -1011,7 +1011,7 @@ no_gx_power:
+ 
+ 	clear_bit(GMU_PRIV_GPU_STARTED, &gmu->flags);
+ 
+-	del_timer_sync(&device->idle_timer);
++	timer_delete_sync(&device->idle_timer);
+ 
+ 	kgsl_pwrscale_sleep(device);
+ 
+diff --git a/qcom/opensource/graphics-kernel/adreno_gen8_hwsched_hfi.c b/qcom/opensource/graphics-kernel/adreno_gen8_hwsched_hfi.c
+index 46d5074..943ab52 100644
+--- a/qcom/opensource/graphics-kernel/adreno_gen8_hwsched_hfi.c
++++ b/qcom/opensource/graphics-kernel/adreno_gen8_hwsched_hfi.c
+@@ -711,9 +711,6 @@ static void set_fence_signal_bit(struct adreno_device *adreno_dev,
+ 	char name[KGSL_FENCE_NAME_LEN];
+ 	char value[32] = "unknown";
+ 
+-	if (fence->ops->timeline_value_str)
+-		fence->ops->timeline_value_str(fence, value, sizeof(value));
+-
+ 	if (test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &fence->flags)) {
+ 		dev_err(GMU_PDEV_DEV(KGSL_DEVICE(adreno_dev)),
+ 			"GMU is waiting for signaled fence(ctx:%llu seqno:%llu value:%s)\n",
+@@ -1101,7 +1098,7 @@ static void process_hw_fence_ack(struct adreno_device *adreno_dev, u32 received_
+ 
+ 	spin_unlock(&hfi->hw_fence.lock);
+ 
+-	del_timer_sync(&hfi->hw_fence_timer);
++	timer_delete_sync(&hfi->hw_fence_timer);
+ 
+ 	/*
+ 	 * We need to handle the deferred context in another thread so that we can unblock the f2h
+@@ -3555,7 +3552,7 @@ int gen8_hwsched_send_recurring_cmdobj(struct adreno_device *adreno_dev,
+ 
+ 	if (test_bit(CMDOBJ_RECURRING_STOP, &cmdobj->priv)) {
+ 		adreno_hwsched_retire_cmdobj(hwsched, hwsched->recurring_cmdobj);
+-		del_timer_sync(&hwsched->lsr_timer);
++		timer_delete_sync(&hwsched->lsr_timer);
+ 		hwsched->recurring_cmdobj = NULL;
+ 		if (active)
+ 			adreno_active_count_put(adreno_dev);
+diff --git a/qcom/opensource/graphics-kernel/adreno_gen8_preempt.c b/qcom/opensource/graphics-kernel/adreno_gen8_preempt.c
+index d6e07b7..6e001b2 100644
+--- a/qcom/opensource/graphics-kernel/adreno_gen8_preempt.c
++++ b/qcom/opensource/graphics-kernel/adreno_gen8_preempt.c
+@@ -106,7 +106,7 @@ static void _gen8_preemption_done(struct adreno_device *adreno_dev)
+ 
+ 	adreno_dev->preempt.count++;
+ 
+-	del_timer_sync(&adreno_dev->preempt.timer);
++	timer_delete_sync(&adreno_dev->preempt.timer);
+ 
+ 	kgsl_regread(device, GEN8_CP_CONTEXT_SWITCH_LEVEL_STATUS, &status);
+ 
+@@ -242,7 +242,7 @@ void gen8_preemption_trigger(struct adreno_device *adreno_dev, bool atomic)
+ 	}
+ 
+ 	/* Turn off the dispatcher timer */
+-	del_timer(&adreno_dev->dispatcher.timer);
++	timer_delete(&adreno_dev->dispatcher.timer);
+ 
+ 	/*
+ 	 * This is the most critical section - we need to take care not to race
+@@ -370,7 +370,7 @@ void gen8_preemption_trigger(struct adreno_device *adreno_dev, bool atomic)
+ 	if (gen8_fenced_write(adreno_dev, GEN8_CP_CONTEXT_SWITCH_CNTL, cntl,
+ 					FENCE_STATUS_WRITEDROPPED1_MASK)) {
+ 		adreno_dev->next_rb = NULL;
+-		del_timer(&adreno_dev->preempt.timer);
++		timer_delete(&adreno_dev->preempt.timer);
+ 		goto err;
+ 	}
+ 
+@@ -425,7 +425,7 @@ void gen8_preemption_callback(struct adreno_device *adreno_dev, int bit)
+ 	 */
+ 	_power_collapse_set(adreno_dev, false);
+ 
+-	del_timer(&adreno_dev->preempt.timer);
++	timer_delete(&adreno_dev->preempt.timer);
+ 
+ 	kgsl_regread(device, GEN8_CP_CONTEXT_SWITCH_LEVEL_STATUS, &status);
+ 
+diff --git a/qcom/opensource/graphics-kernel/adreno_hwsched.c b/qcom/opensource/graphics-kernel/adreno_hwsched.c
+index 60b3f6a..aa849ea 100644
+--- a/qcom/opensource/graphics-kernel/adreno_hwsched.c
++++ b/qcom/opensource/graphics-kernel/adreno_hwsched.c
+@@ -1646,9 +1646,6 @@ static void _print_syncobj(struct adreno_device *adreno_dev, struct kgsl_drawobj
+ 		bool signaled = test_bit(DMA_FENCE_FLAG_SIGNALED_BIT, &fence->flags);
+ 		char value[32] = "unknown";
+ 
+-		if (fence->ops->timeline_value_str)
+-			fence->ops->timeline_value_str(fence, value, sizeof(value));
+-
+ 		dev_err(device->dev,
+ 			"dma fence[%d] signaled:%d kgsl:%d ctx:%llu seqno:%llu value:%s\n",
+ 			i, signaled, kgsl, fence->context, fence->seqno, value);
+diff --git a/qcom/opensource/graphics-kernel/adreno_profile.c b/qcom/opensource/graphics-kernel/adreno_profile.c
+index 2af913f..1531205 100644
+--- a/qcom/opensource/graphics-kernel/adreno_profile.c
++++ b/qcom/opensource/graphics-kernel/adreno_profile.c
+@@ -7,6 +7,7 @@
+ #include <linux/ctype.h>
+ #include <linux/debugfs.h>
+ #include <linux/sched/signal.h>
++#include <linux/vmalloc.h>
+ 
+ #include "adreno.h"
+ #include "adreno_hwsched.h"
+diff --git a/qcom/opensource/graphics-kernel/adreno_sysfs.c b/qcom/opensource/graphics-kernel/adreno_sysfs.c
+index 342c4c7..cd7ac1c 100644
+--- a/qcom/opensource/graphics-kernel/adreno_sysfs.c
++++ b/qcom/opensource/graphics-kernel/adreno_sysfs.c
+@@ -153,7 +153,7 @@ static int __dcvs_tuning_scm_entry(struct adreno_device *adreno_dev,
+ 	if (!mutex_trylock(&adreno_dev->dcvs_tuning_mutex))
+ 		return -EDEADLK;
+ 
+-	ret = qcom_scm_kgsl_dcvs_tuning(mingap, penalty, numbusy);
++	ret = -EOPNOTSUPP;
+ 	if (ret == 0) {
+ 		*save = val;
+ 		trace_adreno_dcvs_tuning(param,
+diff --git a/qcom/opensource/graphics-kernel/adreno_trace.h b/qcom/opensource/graphics-kernel/adreno_trace.h
+index 890a899..6e917ee 100644
+--- a/qcom/opensource/graphics-kernel/adreno_trace.h
++++ b/qcom/opensource/graphics-kernel/adreno_trace.h
+@@ -70,8 +70,8 @@ TRACE_EVENT(adreno_hw_fence_query,
+ 		__entry->context = context;
+ 		__entry->seqno = seqno;
+ 		__entry->flags = flags;
+-		__assign_str(fence_name, name);
+-		__assign_str(val, val);
++		__assign_str(fence_name);
++		__assign_str(val);
+ 	),
+ 	TP_printk(
+ 		"id=%lld seqno=%lld sw_status=%s name=%s val=%s",
+@@ -98,7 +98,7 @@ TRACE_EVENT(adreno_input_hw_fence,
+ 		__entry->context = context;
+ 		__entry->seqno = seqno;
+ 		__entry->flags = flags;
+-		__assign_str(fence_name, name);
++		__assign_str(fence_name);
+ 	),
+ 	TP_printk(
+ 		"ctx=%u id=%lld seqno=%lld flags=%s name=%s",
+@@ -605,7 +605,7 @@ TRACE_EVENT(kgsl_a5xx_irq_status,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, adreno_dev->dev.name);
++		__assign_str(device_name);
+ 		__entry->status = status;
+ 	),
+ 
+@@ -675,7 +675,7 @@ TRACE_EVENT(kgsl_gen7_irq_status,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, adreno_dev->dev.name);
++		__assign_str(device_name);
+ 		__entry->status = status;
+ 	),
+ 
+@@ -740,7 +740,7 @@ TRACE_EVENT(kgsl_gen8_irq_status,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, adreno_dev->dev.name);
++		__assign_str(device_name);
+ 		__entry->status = status;
+ 	),
+ 
+diff --git a/qcom/opensource/graphics-kernel/governor_msm_adreno_tz.c b/qcom/opensource/graphics-kernel/governor_msm_adreno_tz.c
+index 5cbb5e6..b472530 100644
+--- a/qcom/opensource/graphics-kernel/governor_msm_adreno_tz.c
++++ b/qcom/opensource/graphics-kernel/governor_msm_adreno_tz.c
+@@ -7,6 +7,7 @@
+ #include <linux/devfreq.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/math64.h>
++#include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <linux/spinlock.h>
+ #include <linux/slab.h>
+@@ -25,6 +26,33 @@
+ #include "governor.h"
+ #include "msm_adreno_devfreq.h"
+ 
++/* Vendor TZ GPU DCVS SCM calls absent on mainline 7.3 */
++static inline int qcom_scm_io_reset(void) { return -EOPNOTSUPP; }
++static inline int qcom_scm_dcvs_reset(void) { return -EOPNOTSUPP; }
++static inline int qcom_scm_dcvs_update(int level, s64 total_time, s64 busy_time)
++{
++	return -EOPNOTSUPP;
++}
++static inline int qcom_scm_dcvs_update_v2(int level, s64 total_time, s64 busy_time)
++{
++	return -EOPNOTSUPP;
++}
++static inline int qcom_scm_dcvs_update_ca_v2(int level, s64 total_time, s64 busy_time,
++					     int context_count)
++{
++	return -EOPNOTSUPP;
++}
++static inline int qcom_scm_dcvs_init_ca_v2(phys_addr_t addr, size_t size)
++{
++	return -EOPNOTSUPP;
++}
++static inline bool qcom_scm_dcvs_core_available(void) { return false; }
++static inline int qcom_scm_dcvs_init_v2(phys_addr_t addr, size_t size, unsigned int *version)
++{
++	return -EOPNOTSUPP;
++}
++static inline bool qcom_scm_dcvs_ca_available(void) { return false; }
++
+ static DEFINE_SPINLOCK(tz_lock);
+ static DEFINE_SPINLOCK(sample_lock);
+ static DEFINE_SPINLOCK(suspend_lock);
+diff --git a/qcom/opensource/graphics-kernel/kgsl.c b/qcom/opensource/graphics-kernel/kgsl.c
+index 3f58b24..4a2603a 100644
+--- a/qcom/opensource/graphics-kernel/kgsl.c
++++ b/qcom/opensource/graphics-kernel/kgsl.c
+@@ -375,13 +375,13 @@ static void kgsl_destroy_anon(struct kgsl_memdesc *memdesc)
+ 			 * were writable by the GPU.
+ 			 */
+ 			if (!(memdesc->flags & KGSL_MEMFLAGS_GPUREADONLY))
+-				set_page_dirty_lock(nth_page(page, j));
++				set_page_dirty_lock(((page) + (j)));
+ 
+ 			/*
+ 			 * Put the page reference taken using get_user_pages
+ 			 * during memdesc_sg_virt.
+ 			 */
+-			put_page(nth_page(page, j));
++			put_page(((page) + (j)));
+ 		}
+ 	}
+ 
+@@ -5266,7 +5266,7 @@ error:
+ 
+ void kgsl_device_platform_remove(struct kgsl_device *device)
+ {
+-	del_timer(&device->work_period_timer);
++	timer_delete(&device->work_period_timer);
+ 
+ 	kthread_destroy_worker(device->events_worker);
+ 
+diff --git a/qcom/opensource/graphics-kernel/kgsl_bus.c b/qcom/opensource/graphics-kernel/kgsl_bus.c
+index 392c592..1aa9bd6 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_bus.c
++++ b/qcom/opensource/graphics-kernel/kgsl_bus.c
+@@ -99,10 +99,7 @@ int kgsl_bus_update(struct kgsl_device *device,
+ 
+ void kgsl_icc_set_tag(struct kgsl_pwrctrl *pwr, int buslevel)
+ {
+-	if (buslevel == pwr->pwrlevels[0].bus_max)
+-		icc_set_tag(pwr->icc_path, QCOM_ICC_TAG_ALWAYS | QCOM_ICC_TAG_PERF_MODE);
+-	else
+-		icc_set_tag(pwr->icc_path, QCOM_ICC_TAG_ALWAYS);
++	icc_set_tag(pwr->icc_path, QCOM_ICC_TAG_ALWAYS);
+ }
+ 
+ static void validate_pwrlevels(struct kgsl_device *device, u32 *ibs,
+diff --git a/qcom/opensource/graphics-kernel/kgsl_drawobj.c b/qcom/opensource/graphics-kernel/kgsl_drawobj.c
+index 8bf7640..8ae9469 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_drawobj.c
++++ b/qcom/opensource/graphics-kernel/kgsl_drawobj.c
+@@ -251,7 +251,7 @@ static bool drawobj_sync_expire(struct kgsl_device *device,
+ 	 * for dispatch
+ 	 */
+ 	if (!kgsl_drawobj_events_pending(event->syncobj)) {
+-		del_timer(&syncobj->timer);
++		timer_delete(&syncobj->timer);
+ 
+ 		if (device->ftbl->drawctxt_sched)
+ 			device->ftbl->drawctxt_sched(device,
+@@ -344,7 +344,7 @@ static void syncobj_destroy(struct kgsl_drawobj *drawobj)
+ 	unsigned int i;
+ 
+ 	/* Zap the canary timer */
+-	del_timer_sync(&syncobj->timer);
++	timer_delete_sync(&syncobj->timer);
+ 
+ 	/*
+ 	 * Clear all pending events - this will render any subsequent async
+diff --git a/qcom/opensource/graphics-kernel/kgsl_iommu.c b/qcom/opensource/graphics-kernel/kgsl_iommu.c
+index 99eb4d5..939f6df 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_iommu.c
++++ b/qcom/opensource/graphics-kernel/kgsl_iommu.c
+@@ -1451,9 +1451,9 @@ int kgsl_set_smmu_aperture(struct kgsl_device *device,
+ 	if (!test_bit(KGSL_MMU_SMMU_APERTURE, &device->mmu.features))
+ 		return 0;
+ 
+-	ret = qcom_scm_kgsl_set_smmu_aperture(context->cb_num);
++	ret = qcom_scm_set_gpu_smmu_aperture(context->cb_num);
+ 	if (ret == -EBUSY)
+-		ret = qcom_scm_kgsl_set_smmu_aperture(context->cb_num);
++		ret = qcom_scm_set_gpu_smmu_aperture(context->cb_num);
+ 
+ 	if (ret)
+ 		dev_err(&device->pdev->dev, "Unable to set the SMMU aperture: %d. The aperture needs to be set to use per-process pagetables\n",
+@@ -1472,9 +1472,7 @@ int kgsl_set_smmu_lpac_aperture(struct kgsl_device *device,
+ 			!ADRENO_FEATURE(adreno_dev, ADRENO_LPAC))
+ 		return 0;
+ 
+-	ret = qcom_scm_kgsl_set_smmu_lpac_aperture(context->cb_num);
+-	if (ret == -EBUSY)
+-		ret = qcom_scm_kgsl_set_smmu_lpac_aperture(context->cb_num);
++	ret = -EOPNOTSUPP;
+ 
+ 	if (ret)
+ 		dev_err(&device->pdev->dev, "Unable to set the LPAC SMMU aperture: %d. The aperture needs to be set to use per-process pagetables\n",
+diff --git a/qcom/opensource/graphics-kernel/kgsl_mmu.c b/qcom/opensource/graphics-kernel/kgsl_mmu.c
+index 6a0da6d..42e986e 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_mmu.c
++++ b/qcom/opensource/graphics-kernel/kgsl_mmu.c
+@@ -699,18 +699,17 @@ static int kgsl_mmu_dev_probe(struct platform_device *pdev)
+ 	return component_add(&pdev->dev, &kgsl_mmu_component_ops);
+ }
+ 
+-static int kgsl_mmu_dev_remove(struct platform_device *pdev)
++static void kgsl_mmu_dev_remove(struct platform_device *pdev)
+ {
+ 	if (of_device_is_compatible(pdev->dev.of_node,
+ 				"qcom,smmu-kgsl-cb")) {
+ 		component_del(&pdev->dev, &kgsl_mmu_cb_component_ops);
+-		return 0;
++		return;
+ 	}
+ 
+ 	component_del(&pdev->dev, &kgsl_mmu_component_ops);
+ 
+ 	of_platform_depopulate(&pdev->dev);
+-	return 0;
+ }
+ 
+ static const struct of_device_id mmu_match_table[] = {
+diff --git a/qcom/opensource/graphics-kernel/kgsl_pool.c b/qcom/opensource/graphics-kernel/kgsl_pool.c
+index 5dc6c3d..e7c15eb 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_pool.c
++++ b/qcom/opensource/graphics-kernel/kgsl_pool.c
+@@ -561,7 +561,7 @@ done:
+ 	kgsl_zero_page(page, order, dev);
+ 
+ 	for (j = 0; j < (*page_size >> PAGE_SHIFT); j++) {
+-		p = nth_page(page, j);
++		p = ((page) + (j));
+ 		pages[pcount] = p;
+ 		pcount++;
+ 	}
+diff --git a/qcom/opensource/graphics-kernel/kgsl_pwrctrl.c b/qcom/opensource/graphics-kernel/kgsl_pwrctrl.c
+index f46f086..e78617b 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_pwrctrl.c
++++ b/qcom/opensource/graphics-kernel/kgsl_pwrctrl.c
+@@ -1365,8 +1365,7 @@ int kgsl_pwrctrl_enable_cx_gdsc(struct kgsl_device *device)
+ 	if (!ret) {
+ 		/* Dump the cx regulator consumer list */
+ 		if (pwr->cx_regulator) {
+-			dev_err(device->dev, "GPU CX wait timeout. Dumping CX votes:\n");
+-			qcom_clk_dump(NULL, pwr->cx_regulator, false);
++			dev_err(device->dev, "GPU CX wait timeout (clk dump unavailable on 7.3)\n");
+ 		} else {
+ 			dev_err(device->dev, "GPU CX wait timeout\n");
+ 		}
+@@ -2206,7 +2205,7 @@ static int _init(struct kgsl_device *device)
+ 	switch (device->state) {
+ 	case KGSL_STATE_ACTIVE:
+ 		kgsl_pwrctrl_irq(device, false);
+-		del_timer_sync(&device->idle_timer);
++		timer_delete_sync(&device->idle_timer);
+ 		device->ftbl->stop(device);
+ 		fallthrough;
+ 	case KGSL_STATE_AWARE:
+@@ -2308,7 +2307,7 @@ _aware(struct kgsl_device *device)
+ 		break;
+ 	case KGSL_STATE_ACTIVE:
+ 		kgsl_pwrctrl_irq(device, false);
+-		del_timer_sync(&device->idle_timer);
++		timer_delete_sync(&device->idle_timer);
+ 		break;
+ 	case KGSL_STATE_SLUMBER:
+ 		status = kgsl_pwrctrl_enable(device);
+@@ -2334,7 +2333,7 @@ _slumber(struct kgsl_device *device)
+ 			kgsl_pwrctrl_request_state(device, KGSL_STATE_NONE);
+ 			return -EBUSY;
+ 		}
+-		del_timer_sync(&device->idle_timer);
++		timer_delete_sync(&device->idle_timer);
+ 		kgsl_pwrctrl_irq(device, false);
+ 		/* make sure power is on to stop the device*/
+ 		status = kgsl_pwrctrl_enable(device);
+diff --git a/qcom/opensource/graphics-kernel/kgsl_reclaim.c b/qcom/opensource/graphics-kernel/kgsl_reclaim.c
+index f4cedab..c1e0b87 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_reclaim.c
++++ b/qcom/opensource/graphics-kernel/kgsl_reclaim.c
+@@ -380,7 +380,7 @@ static u32 kgsl_reclaim_process(struct kgsl_process_private *process,
+ 		if (!kgsl_mmu_unmap(memdesc->pagetable, memdesc)) {
+ 			kgsl_memdesc_clear_unevictable(process, memdesc);
+ 			remaining -= memdesc->page_count;
+-			reclaim_shmem_address_space(memdesc->shmem_filp->f_mapping);
++			/* reclaim_shmem_address_space() is a vendor mm/shmem hook absent on 7.3 */
+ 			mapping_set_unevictable(memdesc->shmem_filp->f_mapping);
+ 			SET_FLAG(KGSL_MEMDESC_RECLAIMED, &memdesc->priv);
+ 			trace_kgsl_reclaim_memdesc(entry, true);
+diff --git a/qcom/opensource/graphics-kernel/kgsl_sharedmem.c b/qcom/opensource/graphics-kernel/kgsl_sharedmem.c
+index 2f6e520..2e76e90 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_sharedmem.c
++++ b/qcom/opensource/graphics-kernel/kgsl_sharedmem.c
+@@ -8,6 +8,7 @@
+ #include <linux/of_platform.h>
+ #include <linux/highmem.h>
+ #include <linux/slab.h>
++#include <linux/vmalloc.h>
+ #include <linux/random.h>
+ #include <linux/shmem_fs.h>
+ #include <linux/sched/signal.h>
+@@ -1142,7 +1143,7 @@ static int kgsl_alloc_secure(int *page_size, struct page **pages,
+ 	kgsl_zero_page(page, order, dev);
+ 
+ 	for (j = 0; j < (*page_size >> PAGE_SHIFT); j++) {
+-		pages[pcount] = nth_page(page, j);
++		pages[pcount] = ((page) + (j));
+ 		pcount++;
+ 	}
+ 
+@@ -1355,7 +1356,7 @@ void kgsl_zero_page(struct page *p, unsigned int order,
+ 	int i;
+ 
+ 	for (i = 0; i < (1 << order); i++) {
+-		struct page *page = nth_page(p, i);
++		struct page *page = ((p) + (i));
+ 
+ 		clear_highpage(page);
+ 	}
+@@ -1540,7 +1541,7 @@ static void kgsl_free_pages_from_sgt(struct kgsl_memdesc *memdesc)
+ 
+ 		while (j < (sg->length/PAGE_SIZE)) {
+ 			count = 1 << compound_order(p);
+-			next = nth_page(p, count);
++			next = ((p) + (count));
+ 			kgsl_free_page(memdesc, p);
+ 
+ 			p = next;
+diff --git a/qcom/opensource/graphics-kernel/kgsl_snapshot.c b/qcom/opensource/graphics-kernel/kgsl_snapshot.c
+index 036f4fb..6828c2e 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_snapshot.c
++++ b/qcom/opensource/graphics-kernel/kgsl_snapshot.c
+@@ -8,6 +8,7 @@
+ #include <linux/panic_notifier.h>
+ #include <linux/slab.h>
+ #include <linux/utsname.h>
++#include <linux/vmalloc.h>
+ 
+ #include "adreno_cp_parser.h"
+ #include "kgsl_device.h"
+diff --git a/qcom/opensource/graphics-kernel/kgsl_sync.c b/qcom/opensource/graphics-kernel/kgsl_sync.c
+index e24cad9..758714c 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_sync.c
++++ b/qcom/opensource/graphics-kernel/kgsl_sync.c
+@@ -532,57 +532,6 @@ out:
+ 	return ret;
+ }
+ 
+-static void kgsl_sync_timeline_value_str(struct dma_fence *fence,
+-					char *str, int size)
+-{
+-	struct kgsl_sync_fence *kfence = (struct kgsl_sync_fence *)fence;
+-	struct kgsl_sync_timeline *ktimeline = kfence->parent;
+-	struct kgsl_context *context = NULL;
+-	unsigned long flags;
+-	int ret = 0;
+-
+-	unsigned int timestamp_retired;
+-	unsigned int timestamp_queued;
+-
+-	if (!kref_get_unless_zero(&ktimeline->kref))
+-		return;
+-	if (!ktimeline->device)
+-		goto put_timeline;
+-
+-	spin_lock_irqsave(&ktimeline->lock, flags);
+-	ret = _kgsl_context_get(ktimeline->context);
+-	context = ret ? ktimeline->context : NULL;
+-	spin_unlock_irqrestore(&ktimeline->lock, flags);
+-
+-	/* Get the last signaled timestamp if the context is not valid */
+-	timestamp_queued = ktimeline->last_timestamp;
+-	timestamp_retired = timestamp_queued;
+-	if (context) {
+-		kgsl_readtimestamp(ktimeline->device, context,
+-			KGSL_TIMESTAMP_RETIRED, &timestamp_retired);
+-
+-		kgsl_readtimestamp(ktimeline->device, context,
+-			KGSL_TIMESTAMP_QUEUED, &timestamp_queued);
+-
+-		kgsl_context_put(context);
+-	}
+-
+-	snprintf(str, size, "%u queued:%u retired:%u",
+-		ktimeline->last_timestamp,
+-		timestamp_queued, timestamp_retired);
+-
+-put_timeline:
+-	kgsl_sync_timeline_put(ktimeline);
+-}
+-
+-static void kgsl_sync_fence_value_str(struct dma_fence *fence,
+-					char *str, int size)
+-{
+-	struct kgsl_sync_fence *kfence = (struct kgsl_sync_fence *)fence;
+-
+-	snprintf(str, size, "%u", kfence->timestamp);
+-}
+-
+ static const char *kgsl_sync_fence_driver_name(struct dma_fence *fence)
+ {
+ 	return "kgsl-timeline";
+@@ -692,9 +641,6 @@ static const struct dma_fence_ops kgsl_sync_fence_ops = {
+ 	.signaled = kgsl_sync_fence_has_signaled,
+ 	.wait = dma_fence_default_wait,
+ 	.release = kgsl_sync_fence_release,
+-
+-	.fence_value_str = kgsl_sync_fence_value_str,
+-	.timeline_value_str = kgsl_sync_timeline_value_str,
+ };
+ 
+ static void kgsl_sync_fence_callback(struct dma_fence *fence,
+@@ -747,14 +693,8 @@ static void kgsl_count_hw_fences(struct kgsl_drawobj_sync_event *event, struct d
+ 
+ void kgsl_get_fence_name(struct dma_fence *f, char *name, u32 max_size)
+ {
+-	int len = scnprintf(name, max_size, "%s %s", f->ops->get_driver_name(f),
++	scnprintf(name, max_size, "%s %s", f->ops->get_driver_name(f),
+ 			f->ops->get_timeline_name(f));
+-
+-	if (f->ops->fence_value_str) {
+-		len += scnprintf(name + len, max_size - len, ": ");
+-		f->ops->fence_value_str(f, name + len, max_size - len);
+-	}
+-
+ }
+ void kgsl_get_fence_info(struct kgsl_drawobj_sync_event *event)
+ {
+@@ -1184,23 +1124,11 @@ static const char *kgsl_syncsource_driver_name(struct dma_fence *fence)
+ 	return "kgsl-syncsource-timeline";
+ }
+ 
+-static void kgsl_syncsource_fence_value_str(struct dma_fence *fence,
+-						char *str, int size)
+-{
+-	/*
+-	 * Each fence is independent of the others on the same timeline.
+-	 * We use a different context for each of them.
+-	 */
+-	snprintf(str, size, "%llu", fence->context);
+-}
+-
+ static const struct dma_fence_ops kgsl_syncsource_fence_ops = {
+ 	.get_driver_name = kgsl_syncsource_driver_name,
+ 	.get_timeline_name = kgsl_syncsource_get_timeline_name,
+ 	.enable_signaling = kgsl_syncsource_enable_signaling,
+ 	.wait = dma_fence_default_wait,
+ 	.release = kgsl_syncsource_fence_release,
+-
+-	.fence_value_str = kgsl_syncsource_fence_value_str,
+ };
+ 
+diff --git a/qcom/opensource/graphics-kernel/kgsl_timeline.c b/qcom/opensource/graphics-kernel/kgsl_timeline.c
+index ac710af..55c4e83 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_timeline.c
++++ b/qcom/opensource/graphics-kernel/kgsl_timeline.c
+@@ -78,8 +78,10 @@ struct dma_fence *kgsl_timelines_to_fence_array(struct kgsl_device *device,
+ 		return fence;
+ 	}
+ 
++	if (any)
++		pr_warn_once("kgsl: KGSL_TIMELINE_WAIT_ANY not yet supported on 7.3\n");
+ 	array = dma_fence_array_create(count, fences,
+-		dma_fence_context_alloc(1), 0, any);
++		dma_fence_context_alloc(1), 0);
+ 
+ 	if (array)
+ 		return &array->base;
+@@ -221,21 +223,12 @@ static const char *timeline_get_timeline_name(struct dma_fence *fence)
+ 	return f->timeline->name;
+ }
+ 
+-static void timeline_get_value_str(struct dma_fence *fence,
+-		char *str, int size)
+-{
+-	struct kgsl_timeline_fence *f = to_timeline_fence(fence);
+-
+-	snprintf(str, size, "%lld", f->timeline->value);
+-}
+-
+ static const struct dma_fence_ops timeline_fence_ops = {
+ 	.get_driver_name = timeline_get_driver_name,
+ 	.get_timeline_name = timeline_get_timeline_name,
+ 	.signaled = timeline_fence_signaled,
+ 	.release = timeline_fence_release,
+ 	.enable_signaling = timeline_fence_enable_signaling,
+-	.timeline_value_str = timeline_get_value_str,
+ 	.use_64bit_seqno = true,
+ };
+ 
+diff --git a/qcom/opensource/graphics-kernel/kgsl_trace.h b/qcom/opensource/graphics-kernel/kgsl_trace.h
+index 3daa4de..7300712 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_trace.h
++++ b/qcom/opensource/graphics-kernel/kgsl_trace.h
+@@ -69,7 +69,7 @@ TRACE_EVENT(kgsl_issueibcmds,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->drawctxt_id = drawctxt_id;
+ 		__entry->numibs = numibs;
+ 		__entry->timestamp = timestamp;
+@@ -111,7 +111,7 @@ TRACE_EVENT(kgsl_readtimestamp,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->context_id = context_id;
+ 		__entry->type = type;
+ 		__entry->timestamp = timestamp;
+@@ -148,7 +148,7 @@ TRACE_EVENT(kgsl_waittimestamp_entry,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->context_id = context_id;
+ 		__entry->curr_ts = curr_ts;
+ 		__entry->wait_ts = wait_ts;
+@@ -182,7 +182,7 @@ TRACE_EVENT(kgsl_waittimestamp_exit,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->curr_ts = curr_ts;
+ 		__entry->result = result;
+ 	),
+@@ -206,7 +206,7 @@ DECLARE_EVENT_CLASS(kgsl_pwr_template,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->on = on;
+ 	),
+ 
+@@ -246,7 +246,7 @@ TRACE_EVENT(kgsl_clk,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->on = on;
+ 		__entry->freq = freq;
+ 	),
+@@ -302,7 +302,7 @@ TRACE_EVENT(kgsl_pwrlevel,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->pwrlevel = pwrlevel;
+ 		__entry->freq = freq;
+ 		__entry->prev_pwrlevel = prev_pwrlevel;
+@@ -354,7 +354,7 @@ TRACE_EVENT(kgsl_buslevel,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->pwrlevel = pwrlevel;
+ 		__entry->bus = bus;
+ 		__entry->avg_bw = avg_bw;
+@@ -382,7 +382,7 @@ TRACE_EVENT(kgsl_gpubusy,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->busy = busy;
+ 		__entry->elapsed = elapsed;
+ 	),
+@@ -411,7 +411,7 @@ TRACE_EVENT(kgsl_pwrstats,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->total_time = time;
+ 		__entry->busy_time = pstats->busy_time;
+ 		__entry->ram_time = pstats->ram_time;
+@@ -437,7 +437,7 @@ DECLARE_EVENT_CLASS(kgsl_pwrstate_template,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->state = state;
+ 	),
+ 
+@@ -756,7 +756,7 @@ DECLARE_EVENT_CLASS(kgsl_mem_timestamp_template,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->gpuaddr = mem_entry->memdesc.gpuaddr;
+ 		__entry->size = mem_entry->memdesc.size;
+ 		kgsl_get_memory_usage(__entry->usage, sizeof(__entry->usage),
+@@ -810,7 +810,7 @@ TRACE_EVENT(kgsl_context_create,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->id = context->id;
+ 		__entry->flags = flags & ~(KGSL_CONTEXT_PRIORITY_MASK |
+ 						KGSL_CONTEXT_TYPE_MASK);
+@@ -844,7 +844,7 @@ TRACE_EVENT(kgsl_context_detach,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->id = context->id;
+ 	),
+ 
+@@ -866,7 +866,7 @@ TRACE_EVENT(kgsl_context_destroy,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->id = context->id;
+ 	),
+ 
+@@ -891,7 +891,7 @@ TRACE_EVENT(kgsl_user_pwrlevel_constraint,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->id = id;
+ 		__entry->type = type;
+ 		__entry->sub_type = sub_type;
+@@ -922,7 +922,7 @@ TRACE_EVENT(kgsl_constraint,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->type = type;
+ 		__entry->value = value;
+ 		__entry->on = on;
+@@ -953,11 +953,11 @@ TRACE_EVENT(kgsl_mmu_pagefault,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->page = page;
+ 		__entry->pt = pt;
+-		__assign_str(name, name);
+-		__assign_str(op, op);
++		__assign_str(name);
++		__assign_str(op);
+ 	),
+ 
+ 	TP_printk(
+@@ -980,7 +980,7 @@ TRACE_EVENT(kgsl_regwrite,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, "kgsl-3d0");
++		__assign_str(device_name);
+ 		__entry->offset = offset;
+ 		__entry->value = value;
+ 	),
+@@ -1049,7 +1049,7 @@ TRACE_EVENT(kgsl_active_count,
+ 	),
+ 
+ 	TP_fast_assign(
+-		__assign_str(device_name, device->name);
++		__assign_str(device_name);
+ 		__entry->count = atomic_read(&device->active_cnt);
+ 		__entry->ip = ip;
+ 	),
+@@ -1117,7 +1117,7 @@ DECLARE_EVENT_CLASS(syncpoint_fence_template,
+ 	),
+ 	TP_fast_assign(
+ 		__entry->syncobj_context_id = syncobj->base.context->id;
+-		__assign_str(fence_name, name);
++		__assign_str(fence_name);
+ 	),
+ 	TP_printk("ctx=%u fence=%s",
+ 		__entry->syncobj_context_id, __get_str(fence_name))
+@@ -1140,7 +1140,7 @@ TRACE_EVENT(kgsl_msg,
+ 		__string(msg, msg)
+ 	),
+ 	TP_fast_assign(
+-		__assign_str(msg, msg);
++		__assign_str(msg);
+ 	),
+ 	TP_printk(
+ 		"%s", __get_str(msg)
+diff --git a/qcom/opensource/graphics-kernel/kgsl_util.c b/qcom/opensource/graphics-kernel/kgsl_util.c
+index 5fedfba..43b6ec1 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_util.c
++++ b/qcom/opensource/graphics-kernel/kgsl_util.c
+@@ -85,7 +85,7 @@ int kgsl_scm_gpu_init_regs(struct device *dev, u32 gpu_req)
+ 	if (!gpu_req)
+ 		return -EOPNOTSUPP;
+ 
+-	ret = qcom_scm_kgsl_init_regs(gpu_req);
++	ret = qcom_scm_gpu_init_regs(gpu_req);
+ 	if (ret)
+ 		dev_err(dev, "Scm call for requests:0x%x failed with ret:: %d\n",
+ 									gpu_req, ret);
+@@ -174,7 +174,7 @@ int kgsl_zap_shader_unload(struct device *dev)
+ {
+ 	int ret;
+ 
+-	ret = qcom_scm_pas_shutdown_retry(GPU_PASID);
++	ret = qcom_scm_pas_shutdown(GPU_PASID);
+ 	if (ret)
+ 		dev_err(dev, "Error %d while PAS shutdown\n", ret);
+ 

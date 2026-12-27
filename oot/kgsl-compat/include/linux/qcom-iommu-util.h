@@ -2,9 +2,28 @@
 #ifndef _KGSL_COMPAT_QCOM_IOMMU_UTIL_H
 #define _KGSL_COMPAT_QCOM_IOMMU_UTIL_H
 
+#include <linux/bits.h>
 #include <linux/errno.h>
 #include <linux/iommu.h>
 #include <linux/qcom-io-pgtable.h>
+
+/*
+ * Vendor fault-type flags removed in mainline 7.3 include/linux/iommu.h.
+ * Assigned distinct powers of two above IOMMU_FAULT_WRITE (0x1) so
+ * kgsl_iommu.c pf_types[ilog2(...)] indexing stays disjoint from READ(0)/WRITE(1).
+ */
+#ifndef IOMMU_FAULT_TRANSLATION
+#define IOMMU_FAULT_TRANSLATION		BIT(2)
+#endif
+#ifndef IOMMU_FAULT_PERMISSION
+#define IOMMU_FAULT_PERMISSION		BIT(3)
+#endif
+#ifndef IOMMU_FAULT_EXTERNAL
+#define IOMMU_FAULT_EXTERNAL		BIT(4)
+#endif
+#ifndef IOMMU_FAULT_TRANSACTION_STALLED
+#define IOMMU_FAULT_TRANSACTION_STALLED	BIT(5)
+#endif
 
 enum qcom_iommu_fault_model {
 	QCOM_IOMMU_FAULT_MODEL_DEFAULT = 0,
