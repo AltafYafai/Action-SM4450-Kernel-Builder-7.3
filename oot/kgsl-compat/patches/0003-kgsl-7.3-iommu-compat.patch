@@ -1,0 +1,80 @@
+--- a/qcom/opensource/graphics-kernel/kgsl_iommu.c
++++ b/qcom/opensource/graphics-kernel/kgsl_iommu.c
+@@ -257,13 +257,8 @@
+ 				gpuaddr, gpuaddr, remaining, &pgcount);
+ 		if (size_to_unmap == 0)
+ 			break;
+-#if (KERNEL_VERSION(6, 1, 0) <= LINUX_VERSION_CODE)
+-		ret = qcom_arm_lpae_unmap_pages(ops, gpuaddr, size_to_unmap,
+-				pgcount, NULL);
+-#else
+ 		ret = ops->unmap_pages(ops, gpuaddr, size_to_unmap,
+ 				pgcount, NULL);
+-#endif
+ 		if (ret == 0)
+ 			break;
+ 
+@@ -322,22 +317,6 @@
+ 	u64 addr = gpuaddr;
+ 	int ret, i;
+ 
+-#if (KERNEL_VERSION(6, 1, 0) <= LINUX_VERSION_CODE)
+-	if (IS_ENABLED(CONFIG_IOMMU_IO_PGTABLE_LPAE)) {
+-		ret = qcom_arm_lpae_map_sg(ops, addr, sgt->sgl, sgt->nents, prot,
+-			GFP_KERNEL, &mapped);
+-#else
+-	if (ops->map_sg) {
+-		ret = ops->map_sg(ops, addr, sgt->sgl, sgt->nents, prot,
+-			GFP_KERNEL, &mapped);
+-#endif
+-		if (ret) {
+-			_iopgtbl_unmap(pt, gpuaddr, mapped);
+-			return 0;
+-		}
+-		return mapped;
+-	}
+-
+ 	for_each_sg(sgt->sgl, sg, sgt->nents, i) {
+ 		size_t size = sg->length, map_size = 0;
+ 		phys_addr_t phys = sg_phys(sg);
+@@ -1493,7 +1472,7 @@
+ 	if (!cfg)
+ 		return -ENODEV;
+ 
+-	pt->info = adreno_smmu->pgtbl_info;
++	memset(&pt->info, 0, sizeof(pt->info));
+ 	pt->info.cfg = *cfg;
+ 	pt->info.cfg.quirks &= ~IO_PGTABLE_QUIRK_ARM_TTBR1;
+ 	pt->info.cfg.tlb = &kgsl_iopgtbl_tlb_ops;
+@@ -2545,10 +2524,12 @@
+ 	dev_set_drvdata(&pdev->dev, &context->adreno_smmu);
+ 
+ 	/* Create a new context */
+-	context->domain = iommu_domain_alloc(&platform_bus_type);
+-	if (!context->domain) {
++	context->domain = iommu_paging_domain_alloc(&pdev->dev);
++	if (IS_ERR_OR_NULL(context->domain)) {
++		ret = IS_ERR(context->domain) ? PTR_ERR(context->domain) : -ENODEV;
++		context->domain = NULL;
+ 		/*FIXME: Put back the pdev here? */
+-		return -ENODEV;
++		return ret;
+ 	}
+ 
+ 	qcom_iommu_set_fault_model(context->domain, QCOM_IOMMU_FAULT_MODEL_NON_FATAL);
+@@ -2689,10 +2670,12 @@
+ 	context->pdev = pdev;
+ 	ratelimit_default_init(&context->ratelimit);
+ 
+-	context->domain = iommu_domain_alloc(&platform_bus_type);
+-	if (!context->domain) {
++	context->domain = iommu_paging_domain_alloc(&pdev->dev);
++	if (IS_ERR_OR_NULL(context->domain)) {
++		ret = IS_ERR(context->domain) ? PTR_ERR(context->domain) : -ENODEV;
++		context->domain = NULL;
+ 		/* FIXME: put away the device */
+-		return -ENODEV;
++		return ret;
+ 	}
+ 
+ 	ret = qcom_iommu_set_secure_vmid(context->domain, secure_vmid);

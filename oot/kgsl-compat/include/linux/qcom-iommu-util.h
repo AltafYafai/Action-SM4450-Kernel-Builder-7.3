@@ -31,26 +31,15 @@ enum qcom_iommu_fault_model {
 	QCOM_IOMMU_FAULT_MODEL_NO_STALL,
 };
 
-static inline int qcom_iommu_get_context_bank_nr(struct iommu_domain *domain)
-{
-	return -ENODEV;
-}
+extern int qcom_iommu_get_context_bank_nr(struct iommu_domain *domain);
+extern int qcom_iommu_get_asid_nr(struct iommu_domain *domain);
+extern int qcom_iommu_set_fault_model(struct iommu_domain *domain,
+				      unsigned int model);
+extern int qcom_iommu_set_secure_vmid(struct iommu_domain *domain, int vmid);
 
-static inline int qcom_iommu_get_asid_nr(struct iommu_domain *domain)
+/* Bring-up: keep normal TLB maintenance active across GPU slumber transitions. */
+static inline void qcom_skip_tlb_management(struct device *dev, bool skip)
 {
-	return -ENODEV;
-}
-
-static inline int qcom_iommu_set_fault_model(struct iommu_domain *domain,
-					     enum qcom_iommu_fault_model model)
-{
-	return -EOPNOTSUPP;
-}
-
-static inline int qcom_iommu_set_secure_vmid(struct iommu_domain *domain,
-					     int vmid)
-{
-	return -EOPNOTSUPP;
 }
 
 #endif

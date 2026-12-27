@@ -174,8 +174,8 @@ case "${BUILD_TARGET}" in
       log "Cloning modules (${MODULES_BRANCH})..."
       git clone --depth=1 --single-branch -b "${MODULES_BRANCH}" "${MODULES_REPO}" "${WORKDIR}/modules"
     fi
-    log "Preparing kernel tree for out-of-tree msm_kgsl build..."
-    make "${MAKE_ARGS[@]}" -j"${JOBS}" modules_prepare
+    log "Building kernel Image + modules for real Module.symvers before oot_kgsl..."
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" Image modules
     KGSL_DIR="${WORKDIR}/modules/qcom/opensource/graphics-kernel"
     if [ -d "${BUILDER_DIR}/oot/kgsl-compat/patches" ]; then
       for p in "${BUILDER_DIR}/oot/kgsl-compat/patches"/*.patch; do
@@ -189,7 +189,7 @@ case "${BUILD_TARGET}" in
       done
     fi
     log "Resolved KGSL-relevant config symbols:"
-    grep -E "CONFIG_(ARM_SMMU|SHMEM|SYNC_FILE|PM_DEVFREQ|QCOM_LLCC|QCOM_SMCINVOKE|QCOM_SECURE_BUFFER|QCOM_VA_MINIDUMP|DEVFREQ_GOV_QCOM_ADRENO_TZ|DEVFREQ_GOV_QCOM_GPUBW_MON|QCOM_KGSL)=" "${OUT_DIR}/.config" || true
+    grep -E "CONFIG_(ARM_SMMU|ARM_SMMU_QCOM|IOMMU_IO_PGTABLE_LPAE|SHMEM|SYNC_FILE|PM_DEVFREQ|QCOM_LLCC|QCOM_SMCINVOKE|QCOM_SECURE_BUFFER|QCOM_VA_MINIDUMP|DEVFREQ_GOV_QCOM_ADRENO_TZ|DEVFREQ_GOV_QCOM_GPUBW_MON|QCOM_KGSL)=" "${OUT_DIR}/.config" || true
     log "Checking graphics-kernel (msm_kgsl.ko) compile against 7.3.5 (-k)..."
     set +e
     make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
