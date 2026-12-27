@@ -17,7 +17,7 @@ DTS_BRANCH="${DTS_BRANCH:-bringup/android18-7.3}"
 MODULES_REPO_SLUG="${MODULES_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3}"
 MODULES_BRANCH="${MODULES_BRANCH:-bringup/android18-7.3}"
 LTO_MODE="${LTO_MODE:-none}"            # none | thin | full
-BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only | bootimg | oot_kgsl | oot_display
+BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only | bootimg | oot_kgsl | oot_display | phase61
 CLANG_TAG="${CLANG_TAG:-clang-r596125}"
 CLANG_REF="${CLANG_REF:-refs/tags/android-17.0.0_r2}"
 EXTRA_TARGETS="${EXTRA_TARGETS:-}"
@@ -123,7 +123,8 @@ esac
 make "${MAKE_ARGS[@]}" -j"${JOBS}" olddefconfig
 
 log "Resolved SM4450 bring-up config symbols:"
-grep -E "CONFIG_(ARCH_PARROT|ARCH_RAVELIN|PINCTRL_PARROT|PINCTRL_RAVELIN|INTERCONNECT_QCOM_PARROT|INTERCONNECT_QCOM_RAVELIN|SM_VIDEOCC_PARROT|SM_GCC_4450|QCOM_RPMH|QCOM_COMMAND_DB|PSTORE_RAM|VT|VT_CONSOLE|FB|FB_CORE|DRM_SIMPLEDRM|DRM_FBDEV_EMULATION|FRAMEBUFFER_CONSOLE|USB_DWC3_QCOM|PHY_QCOM_USB_SNPS_FEMTO_V2|ANDROID_BINDER_IPC|ANDROID_BINDER_IPC_RUST|ANDROID_BINDERFS|ANDROID_BINDER_DEVICES|RUST|ANDROID_BPF_FD_LOADER|DEBUG_INFO_BTF|CMDLINE)=" "${OUT_DIR}/.config" || true
+grep -E "CONFIG_(ARCH_PARROT|ARCH_RAVELIN|PINCTRL_PARROT|PINCTRL_RAVELIN|INTERCONNECT_QCOM_PARROT|INTERCONNECT_QCOM_RAVELIN|SM_VIDEOCC_PARROT|SM_GCC_4450|QCOM_RPMH|QCOM_COMMAND_DB|QCOM_MDT_LOADER|QCOM_TZMEM|REGULATOR_QCOM_GDSC|ARM_SMMU|ARM_SMMU_QCOM|ARM_SMMU_DISABLE_BYPASS_BY_DEFAULT|PSTORE_RAM|VT|VT_CONSOLE|FB|FB_CORE|DRM_SIMPLEDRM|DRM_FBDEV_EMULATION|FRAMEBUFFER_CONSOLE|USB_DWC3_QCOM|PHY_QCOM_USB_SNPS_FEMTO_V2|ANDROID_BINDER_IPC|ANDROID_BINDER_IPC_RUST|ANDROID_BINDERFS|ANDROID_BINDER_DEVICES|RUST|ANDROID_BPF_FD_LOADER|DEBUG_INFO_BTF|CMDLINE)=" "${OUT_DIR}/.config" || true
+grep -E "^# CONFIG_ARM_SMMU_DISABLE_BYPASS_BY_DEFAULT is not set$" "${OUT_DIR}/.config" || true
 
 if ! grep -qE "^CONFIG_ANDROID_BINDER_IPC(_RUST)?=y$" "${OUT_DIR}/.config"; then
   log "ERROR: Neither CONFIG_ANDROID_BINDER_IPC nor CONFIG_ANDROID_BINDER_IPC_RUST is enabled!"
@@ -138,6 +139,133 @@ PORTED_DRIVERS=(
   "drivers/interconnect/qcom/ravelin.o"
   "drivers/clk/qcom/videocc-parrot.o"
 )
+
+build_oot_kgsl() {
+  if [ ! -d "${WORKDIR}/modules/.git" ]; then
+    log "Cloning ${MODULES_REPO_SLUG} (${MODULES_BRANCH})..."
+    clone_repo "${MODULES_REPO_SLUG}" "${MODULES_BRANCH}" "${WORKDIR}/modules"
+  fi
+  local KGSL_DIR="${WORKDIR}/modules/qcom/opensource/graphics-kernel"
+  local KGSL_COMPAT_INC="${BUILDER_DIR}/oot/kgsl-compat/include"
+  if [ -d "${WORKDIR}/modules/compat-7.3/kgsl-compat/include" ]; then
+    KGSL_COMPAT_INC="${WORKDIR}/modules/compat-7.3/kgsl-compat/include"
+    log "Using integrated compat-7.3 KGSL headers and patches from ${MODULES_REPO_SLUG}"
+  elif [ -d "${BUILDER_DIR}/oot/kgsl-compat/patches" ]; then
+    for p in "${BUILDER_DIR}/oot/kgsl-compat/patches"/*.patch; do
+      [ -f "${p}" ] || continue
+      if git -C "${WORKDIR}/modules" apply --reverse --check "${p}" >/dev/null 2>&1; then
+        log "Patch already applied: $(basename "${p}")"
+      else
+        log "Applying patch: $(basename "${p}")"
+        git -C "${WORKDIR}/modules" apply "${p}"
+      fi
+    done
+  fi
+  log "Resolved KGSL-relevant config symbols:"
+  grep -E "CONFIG_(ARM_SMMU|ARM_SMMU_QCOM|IOMMU_IO_PGTABLE_LPAE|SHMEM|SYNC_FILE|PM_DEVFREQ|QCOM_LLCC|QCOM_SMCINVOKE|QCOM_SECURE_BUFFER|QCOM_VA_MINIDUMP|DEVFREQ_GOV_QCOM_ADRENO_TZ|DEVFREQ_GOV_QCOM_GPUBW_MON|QCOM_KGSL)=" "${OUT_DIR}/.config" || true
+  log "Checking graphics-kernel (msm_kgsl.ko) compile against 7.3.5 (-k)..."
+  set +e
+  make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
+    M="${KGSL_DIR}" \
+    KGSL_PATH="${KGSL_DIR}" \
+    KERNEL_SRC="${WORKDIR}/kernel" \
+    KCFLAGS="-I${KGSL_COMPAT_INC} -I${WORKDIR}/kernel/drivers/misc/qcom_smcinvoke" \
+    CONFIG_QCOM_KGSL=m \
+    ${EXTRA_TARGETS} \
+    modules 2>&1 | tee "${DIST_DIR}/oot_kgsl_build.log"
+  local KGSL_RC="${PIPESTATUS[0]}"
+  set -e
+  grep -E "error:|fatal error:|ERROR: modpost|undefined!" "${DIST_DIR}/oot_kgsl_build.log" | sort -u > "${DIST_DIR}/oot_kgsl_errors.txt" || true
+  log "KGSL distinct error lines: $(wc -l < "${DIST_DIR}/oot_kgsl_errors.txt")"
+  head -n 200 "${DIST_DIR}/oot_kgsl_errors.txt" || true
+  if [ -f "${KGSL_DIR}/msm_kgsl.ko" ]; then
+    cp -f "${KGSL_DIR}/msm_kgsl.ko" "${DIST_DIR}/"
+    log "BUILT msm_kgsl.ko: $(ls -lh "${DIST_DIR}/msm_kgsl.ko")"
+  fi
+  return "${KGSL_RC}"
+}
+
+build_oot_display() {
+  if [ ! -d "${WORKDIR}/modules/.git" ]; then
+    log "Cloning ${MODULES_REPO_SLUG} (${MODULES_BRANCH})..."
+    clone_repo "${MODULES_REPO_SLUG}" "${MODULES_BRANCH}" "${WORKDIR}/modules"
+  fi
+  local DISP_ROOT="${WORKDIR}/modules/qcom/opensource/display-drivers"
+  local SYNC_FENCE_DIR="${WORKDIR}/modules/qcom/opensource/mm-drivers/sync_fence"
+  local XIAOMI_MISC_DIR="${WORKDIR}/modules/xiaomi/misc"
+  local DISP_COMPAT_INC="${BUILDER_DIR}/oot/display-compat/include"
+  local KGSL_COMPAT_INC="${BUILDER_DIR}/oot/kgsl-compat/include"
+  if [ -d "${WORKDIR}/modules/compat-7.3/display-compat/include" ]; then
+    DISP_COMPAT_INC="${WORKDIR}/modules/compat-7.3/display-compat/include"
+    KGSL_COMPAT_INC="${WORKDIR}/modules/compat-7.3/kgsl-compat/include"
+    log "Using integrated compat-7.3 display headers and patches from ${MODULES_REPO_SLUG}"
+  elif [ -d "${BUILDER_DIR}/oot/display-compat/patches" ]; then
+    for p in "${BUILDER_DIR}/oot/display-compat/patches"/*.patch; do
+      [ -f "${p}" ] || continue
+      if git -C "${WORKDIR}/modules" apply --reverse --check "${p}" >/dev/null 2>&1; then
+        log "Patch already applied: $(basename "${p}")"
+      else
+        log "Applying patch: $(basename "${p}")"
+        git -C "${WORKDIR}/modules" apply "${p}"
+      fi
+    done
+  fi
+  set +e
+  : > "${DIST_DIR}/oot_display_build.log"
+  log "=== Building xiaomi/misc modules ===" | tee -a "${DIST_DIR}/oot_display_build.log"
+  make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
+    M="${XIAOMI_MISC_DIR}" \
+    KERNEL_SRC="${WORKDIR}/kernel" \
+    KCFLAGS="-I${WORKDIR}/modules/xiaomi/include -Wno-error" \
+    modules 2>&1 | tee -a "${DIST_DIR}/oot_display_build.log"
+  local XM_RC="${PIPESTATUS[0]}"
+
+  log "=== Building mm-drivers/sync_fence (sync_fence.ko) ===" | tee -a "${DIST_DIR}/oot_display_build.log"
+  make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
+    M="${SYNC_FENCE_DIR}" \
+    SYNC_FENCE_ROOT="${WORKDIR}/modules/qcom/opensource/mm-drivers/" \
+    KERNEL_SRC="${WORKDIR}/kernel" \
+    KCFLAGS="-I${WORKDIR}/modules/qcom/opensource/mm-drivers/sync_fence/include -Wno-error" \
+    modules 2>&1 | tee -a "${DIST_DIR}/oot_display_build.log"
+  local SF_RC="${PIPESTATUS[0]}"
+
+  local EXTRA_SYMS=""
+  [ -f "${SYNC_FENCE_DIR}/Module.symvers" ] && EXTRA_SYMS="${EXTRA_SYMS} ${SYNC_FENCE_DIR}/Module.symvers"
+  [ -f "${XIAOMI_MISC_DIR}/Module.symvers" ] && EXTRA_SYMS="${EXTRA_SYMS} ${XIAOMI_MISC_DIR}/Module.symvers"
+  EXTRA_SYMS="${EXTRA_SYMS# }"
+
+  log "=== Building display-drivers/msm (msm_drm.ko, ravelin config) ===" | tee -a "${DIST_DIR}/oot_display_build.log"
+  make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
+    M="${DISP_ROOT}/msm" \
+    DISPLAY_ROOT="${DISP_ROOT}" \
+    KERNEL_SRC="${WORKDIR}/kernel" \
+    CONFIG_ARCH_PARROT=n \
+    CONFIG_ARCH_RAVELIN=y \
+    CONFIG_DRM_MSM=m \
+    CONFIG_DRM_SDE_VM=n \
+    KBUILD_EXTRA_SYMBOLS="${EXTRA_SYMS}" \
+    KCFLAGS="-include ${DISP_COMPAT_INC}/display_compat.h -I${DISP_COMPAT_INC} -I${KGSL_COMPAT_INC} -I${WORKDIR}/kernel/drivers/misc/qcom_smcinvoke -I${WORKDIR}/modules/xiaomi/include -Wno-error" \
+    ${EXTRA_TARGETS} \
+    modules 2>&1 | tee -a "${DIST_DIR}/oot_display_build.log"
+  local DISP_RC="${PIPESTATUS[0]}"
+  set -e
+  grep -E "error:|fatal error:|ERROR: modpost|undefined!" "${DIST_DIR}/oot_display_build.log" | sort -u > "${DIST_DIR}/oot_display_errors.txt" || true
+  log "Display distinct error lines: $(wc -l < "${DIST_DIR}/oot_display_errors.txt")"
+  head -n 250 "${DIST_DIR}/oot_display_errors.txt" || true
+  mkdir -p "${DIST_DIR}/oot_display"
+  for ko in "${XIAOMI_MISC_DIR}"/*.ko "${SYNC_FENCE_DIR}"/*.ko "${DISP_ROOT}/msm"/*.ko; do
+    [ -f "${ko}" ] && cp -f "${ko}" "${DIST_DIR}/oot_display/"
+  done
+  ls -lh "${DIST_DIR}/oot_display/" || true
+  if [ "${XM_RC}" -ne 0 ] || [ "${SF_RC}" -ne 0 ] || [ "${DISP_RC}" -ne 0 ]; then
+    log "oot_display exit codes: xiaomi_misc=${XM_RC} sync_fence=${SF_RC} msm_drm=${DISP_RC}"
+    return 1
+  fi
+  return 0
+}
+
+OOT_KGSL_RC=0
+OOT_DISP_RC=0
 
 case "${BUILD_TARGET}" in
   drivers_only)
@@ -173,134 +301,41 @@ case "${BUILD_TARGET}" in
     make "${MAKE_ARGS[@]}" -j"${JOBS}" modules
     ;;
   oot_kgsl)
-    if [ ! -d "${WORKDIR}/modules/.git" ]; then
-      log "Cloning ${MODULES_REPO_SLUG} (${MODULES_BRANCH})..."
-      clone_repo "${MODULES_REPO_SLUG}" "${MODULES_BRANCH}" "${WORKDIR}/modules"
-    fi
     log "Building kernel Image + modules for real Module.symvers before oot_kgsl..."
     make "${MAKE_ARGS[@]}" -j"${JOBS}" Image modules
-    KGSL_DIR="${WORKDIR}/modules/qcom/opensource/graphics-kernel"
-    KGSL_COMPAT_INC="${BUILDER_DIR}/oot/kgsl-compat/include"
-    if [ -d "${WORKDIR}/modules/compat-7.3/kgsl-compat/include" ]; then
-      KGSL_COMPAT_INC="${WORKDIR}/modules/compat-7.3/kgsl-compat/include"
-      log "Using integrated compat-7.3 KGSL headers and patches from ${MODULES_REPO_SLUG}"
-    elif [ -d "${BUILDER_DIR}/oot/kgsl-compat/patches" ]; then
-      for p in "${BUILDER_DIR}/oot/kgsl-compat/patches"/*.patch; do
-        [ -f "${p}" ] || continue
-        if git -C "${WORKDIR}/modules" apply --reverse --check "${p}" >/dev/null 2>&1; then
-          log "Patch already applied: $(basename "${p}")"
-        else
-          log "Applying patch: $(basename "${p}")"
-          git -C "${WORKDIR}/modules" apply "${p}"
-        fi
-      done
-    fi
-    log "Resolved KGSL-relevant config symbols:"
-    grep -E "CONFIG_(ARM_SMMU|ARM_SMMU_QCOM|IOMMU_IO_PGTABLE_LPAE|SHMEM|SYNC_FILE|PM_DEVFREQ|QCOM_LLCC|QCOM_SMCINVOKE|QCOM_SECURE_BUFFER|QCOM_VA_MINIDUMP|DEVFREQ_GOV_QCOM_ADRENO_TZ|DEVFREQ_GOV_QCOM_GPUBW_MON|QCOM_KGSL)=" "${OUT_DIR}/.config" || true
-    log "Checking graphics-kernel (msm_kgsl.ko) compile against 7.3.5 (-k)..."
     set +e
-    make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
-      M="${KGSL_DIR}" \
-      KGSL_PATH="${KGSL_DIR}" \
-      KERNEL_SRC="${WORKDIR}/kernel" \
-      KCFLAGS="-I${KGSL_COMPAT_INC} -I${WORKDIR}/kernel/drivers/misc/qcom_smcinvoke" \
-      CONFIG_QCOM_KGSL=m \
-      ${EXTRA_TARGETS} \
-      modules 2>&1 | tee "${DIST_DIR}/oot_kgsl_build.log"
-    KGSL_RC="${PIPESTATUS[0]}"
+    build_oot_kgsl
+    OOT_KGSL_RC=$?
     set -e
-    grep -E "error:|fatal error:|ERROR: modpost|undefined!" "${DIST_DIR}/oot_kgsl_build.log" | sort -u > "${DIST_DIR}/oot_kgsl_errors.txt" || true
-    log "Distinct error lines: $(wc -l < "${DIST_DIR}/oot_kgsl_errors.txt")"
-    head -n 200 "${DIST_DIR}/oot_kgsl_errors.txt" || true
-    if [ -f "${KGSL_DIR}/msm_kgsl.ko" ]; then
-      cp -f "${KGSL_DIR}/msm_kgsl.ko" "${DIST_DIR}/"
-      log "BUILT msm_kgsl.ko: $(ls -lh "${DIST_DIR}/msm_kgsl.ko")"
-    fi
     log "ccache stats:"
     ccache -s || true
-    exit "${KGSL_RC}"
+    exit "${OOT_KGSL_RC}"
     ;;
   oot_display)
-    if [ ! -d "${WORKDIR}/modules/.git" ]; then
-      log "Cloning ${MODULES_REPO_SLUG} (${MODULES_BRANCH})..."
-      clone_repo "${MODULES_REPO_SLUG}" "${MODULES_BRANCH}" "${WORKDIR}/modules"
-    fi
     log "Building kernel Image + modules for real Module.symvers before oot_display..."
     make "${MAKE_ARGS[@]}" -j"${JOBS}" Image modules
-    DISP_ROOT="${WORKDIR}/modules/qcom/opensource/display-drivers"
-    SYNC_FENCE_DIR="${WORKDIR}/modules/qcom/opensource/mm-drivers/sync_fence"
-    XIAOMI_MISC_DIR="${WORKDIR}/modules/xiaomi/misc"
-    DISP_COMPAT_INC="${BUILDER_DIR}/oot/display-compat/include"
-    KGSL_COMPAT_INC="${BUILDER_DIR}/oot/kgsl-compat/include"
-    if [ -d "${WORKDIR}/modules/compat-7.3/display-compat/include" ]; then
-      DISP_COMPAT_INC="${WORKDIR}/modules/compat-7.3/display-compat/include"
-      KGSL_COMPAT_INC="${WORKDIR}/modules/compat-7.3/kgsl-compat/include"
-      log "Using integrated compat-7.3 display headers and patches from ${MODULES_REPO_SLUG}"
-    elif [ -d "${BUILDER_DIR}/oot/display-compat/patches" ]; then
-      for p in "${BUILDER_DIR}/oot/display-compat/patches"/*.patch; do
-        [ -f "${p}" ] || continue
-        if git -C "${WORKDIR}/modules" apply --reverse --check "${p}" >/dev/null 2>&1; then
-          log "Patch already applied: $(basename "${p}")"
-        else
-          log "Applying patch: $(basename "${p}")"
-          git -C "${WORKDIR}/modules" apply "${p}"
-        fi
-      done
-    fi
     set +e
-    : > "${DIST_DIR}/oot_display_build.log"
-    log "=== Building xiaomi/misc modules ===" | tee -a "${DIST_DIR}/oot_display_build.log"
-    make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
-      M="${XIAOMI_MISC_DIR}" \
-      KERNEL_SRC="${WORKDIR}/kernel" \
-      KCFLAGS="-I${WORKDIR}/modules/xiaomi/include -Wno-error" \
-      modules 2>&1 | tee -a "${DIST_DIR}/oot_display_build.log"
-    XM_RC="${PIPESTATUS[0]}"
-
-    log "=== Building mm-drivers/sync_fence (sync_fence.ko) ===" | tee -a "${DIST_DIR}/oot_display_build.log"
-    make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
-      M="${SYNC_FENCE_DIR}" \
-      SYNC_FENCE_ROOT="${WORKDIR}/modules/qcom/opensource/mm-drivers/" \
-      KERNEL_SRC="${WORKDIR}/kernel" \
-      KCFLAGS="-I${WORKDIR}/modules/qcom/opensource/mm-drivers/sync_fence/include -Wno-error" \
-      modules 2>&1 | tee -a "${DIST_DIR}/oot_display_build.log"
-    SF_RC="${PIPESTATUS[0]}"
-
-    EXTRA_SYMS=""
-    [ -f "${SYNC_FENCE_DIR}/Module.symvers" ] && EXTRA_SYMS="${EXTRA_SYMS} ${SYNC_FENCE_DIR}/Module.symvers"
-    [ -f "${XIAOMI_MISC_DIR}/Module.symvers" ] && EXTRA_SYMS="${EXTRA_SYMS} ${XIAOMI_MISC_DIR}/Module.symvers"
-    EXTRA_SYMS="${EXTRA_SYMS# }"
-
-    log "=== Building display-drivers/msm (msm_drm.ko, ravelin config) ===" | tee -a "${DIST_DIR}/oot_display_build.log"
-    make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
-      M="${DISP_ROOT}/msm" \
-      DISPLAY_ROOT="${DISP_ROOT}" \
-      KERNEL_SRC="${WORKDIR}/kernel" \
-      CONFIG_ARCH_PARROT=n \
-      CONFIG_ARCH_RAVELIN=y \
-      CONFIG_DRM_MSM=m \
-      CONFIG_DRM_SDE_VM=n \
-      KBUILD_EXTRA_SYMBOLS="${EXTRA_SYMS}" \
-      KCFLAGS="-include ${DISP_COMPAT_INC}/display_compat.h -I${DISP_COMPAT_INC} -I${KGSL_COMPAT_INC} -I${WORKDIR}/kernel/drivers/misc/qcom_smcinvoke -I${WORKDIR}/modules/xiaomi/include -Wno-error" \
-      ${EXTRA_TARGETS} \
-      modules 2>&1 | tee -a "${DIST_DIR}/oot_display_build.log"
-    DISP_RC="${PIPESTATUS[0]}"
+    build_oot_display
+    OOT_DISP_RC=$?
     set -e
-    grep -E "error:|fatal error:|ERROR: modpost|undefined!" "${DIST_DIR}/oot_display_build.log" | sort -u > "${DIST_DIR}/oot_display_errors.txt" || true
-    log "Distinct error lines: $(wc -l < "${DIST_DIR}/oot_display_errors.txt")"
-    head -n 250 "${DIST_DIR}/oot_display_errors.txt" || true
-    mkdir -p "${DIST_DIR}/oot_display"
-    for ko in "${XIAOMI_MISC_DIR}"/*.ko "${SYNC_FENCE_DIR}"/*.ko "${DISP_ROOT}/msm"/*.ko; do
-      [ -f "${ko}" ] && cp -f "${ko}" "${DIST_DIR}/oot_display/"
-    done
-    ls -lh "${DIST_DIR}/oot_display/" || true
     log "ccache stats:"
     ccache -s || true
-    if [ "${XM_RC}" -ne 0 ] || [ "${SF_RC}" -ne 0 ] || [ "${DISP_RC}" -ne 0 ]; then
-      log "oot_display exit codes: xiaomi_misc=${XM_RC} sync_fence=${SF_RC} msm_drm=${DISP_RC}"
-      exit 1
-    fi
-    exit 0
+    exit "${OOT_DISP_RC}"
+    ;;
+  phase61)
+    TARGETS=("Image" "qcom/sm4450-qrd.dtb" "${PORTED_DRIVERS[@]}")
+    log "Building unified Phase 6.1 targets: ${TARGETS[*]} + modules"
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" "${TARGETS[@]}"
+    cp -f "${OUT_DIR}/arch/arm64/boot/Image" "${DIST_DIR}/"
+    cp -f "${OUT_DIR}/arch/arm64/boot/dts/qcom/sm4450-qrd.dtb" "${DIST_DIR}/"
+    strings "${DIST_DIR}/Image" | grep -m 1 "^Linux version "
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" modules
+    set +e
+    build_oot_kgsl
+    OOT_KGSL_RC=$?
+    build_oot_display
+    OOT_DISP_RC=$?
+    set -e
     ;;
 esac
 
@@ -320,14 +355,34 @@ for base in ravelin-sky-base.dts ravelin-sky-4gb-base.dts; do
   dtc -@ -I dts -O dtb "${DTC_FLAGS[@]}" -o "${DIST_DIR}/dtbs/${base%.dts}.dtb" "${WORKDIR}/out/${base}.pre"
 done
 for ov in ravelin-sky-overlay.dtso ravelin-sky-4gb-overlay.dtso; do
-  cpp -nostdinc -I"${WORKDIR}/kernel/include" -I"${WORKDIR}/devicetrees/qcom" -I"${WORKDIR}/devicetrees" -undef -x assembler-with-cpp \
-    "${WORKDIR}/devicetrees/qcom/${ov}" "${WORKDIR}/out/${ov}.pre"
+  {
+    cat "${WORKDIR}/devicetrees/qcom/${ov}"
+    cat <<'DTBO_EOF'
+#include <dt-bindings/clock/qcom,aop-qmp.h>
+#include <dt-bindings/clock/qcom,rpmh.h>
+#include <dt-bindings/clock/qcom,sm4450-gcc.h>
+#include <dt-bindings/clock/qcom,sm4450-gpucc.h>
+#include <dt-bindings/interconnect/qcom,ravelin.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/regulator/qcom,rpmh-regulator-levels.h>
+#include "ravelin-gpu.dtsi"
+#include "ravelin-gpu-pwrlevels.dtsi"
+#include "ravelin-sde.dtsi"
+#include "ravelin-sde-display-sky-common.dtsi"
+DTBO_EOF
+  } > "${WORKDIR}/out/${ov}.src"
+  cpp -nostdinc -I"${WORKDIR}/kernel/include" -I"${WORKDIR}/devicetrees/qcom" \
+    -I"${WORKDIR}/devicetrees/qcom/graphics/gpu" \
+    -I"${WORKDIR}/devicetrees/qcom/display/display" \
+    -I"${WORKDIR}/devicetrees" -I"${WORKDIR}/devicetrees/bindings" \
+    -undef -x assembler-with-cpp \
+    "${WORKDIR}/out/${ov}.src" "${WORKDIR}/out/${ov}.pre"
   dtc -@ -I dts -O dtb "${DTC_FLAGS[@]}" -o "${DIST_DIR}/dtbs/${ov%.dtso}.dtbo" "${WORKDIR}/out/${ov}.pre"
 done
 ls -lh "${DIST_DIR}/dtbs/"
 
 # 5. Gate 2 packaging: dtbo.img + boot.img + vendor_boot.img (minimal in-tree modules)
-if [ "${BUILD_TARGET}" = "bootimg" ]; then
+if [ "${BUILD_TARGET}" = "bootimg" ] || [ "${BUILD_TARGET}" = "phase61" ]; then
   TOOLS_DIR="${WORKDIR}/tools"
   mkdir -p "${TOOLS_DIR}"
   if [ ! -f "${TOOLS_DIR}/mkbootimg/mkbootimg.py" ]; then
@@ -504,6 +559,16 @@ for e in entries:
   log "Repacking boot.img (base header/ramdisk + 7.3.5 Image)..."
   python3 "${TOOLS_DIR}/mkbootimg/mkbootimg.py" "${BOOT_ARGS[@]}" --output "${DIST_DIR}/boot.img"
 
+  if [ "${BUILD_TARGET}" = "phase61" ]; then
+    rm -rf "${DIST_DIR}/in_tree_modules"
+    cp -a "${VRAM_STAGE}/lib/modules" "${DIST_DIR}/in_tree_modules"
+    if [ ! -f "${DIST_DIR}/in_tree_modules/mdt_loader.ko" ]; then
+      MDT_KO="$(find "${MOD_DIR}" -name 'mdt_loader.ko' | head -n 1 || true)"
+      [ -n "${MDT_KO}" ] && cp -f "${MDT_KO}" "${DIST_DIR}/in_tree_modules/"
+    fi
+    log "Exported in-tree modules for vendor_dlkm repack: $(find "${DIST_DIR}/in_tree_modules" -name '*.ko' | wc -l)"
+  fi
+
   rm -f "${DIST_DIR}/dtb"
   log "Gate 2 images:"
   ls -lh "${DIST_DIR}/boot.img" "${DIST_DIR}/vendor_boot.img" "${DIST_DIR}/dtbo.img"
@@ -512,3 +577,7 @@ fi
 log "ccache stats:"
 ccache -s || true
 ls -lh "${DIST_DIR}/"
+if [ "${OOT_KGSL_RC}" -ne 0 ] || [ "${OOT_DISP_RC}" -ne 0 ]; then
+  log "ERROR: OOT exit codes: oot_kgsl=${OOT_KGSL_RC} oot_display=${OOT_DISP_RC}"
+  exit 1
+fi
