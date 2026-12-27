@@ -193,6 +193,7 @@ build_oot_display() {
   local DISP_ROOT="${WORKDIR}/modules/qcom/opensource/display-drivers"
   local SYNC_FENCE_DIR="${WORKDIR}/modules/qcom/opensource/mm-drivers/sync_fence"
   local XIAOMI_MISC_DIR="${WORKDIR}/modules/xiaomi/misc"
+  local XIAOMI_TOUCH_DIR="${WORKDIR}/modules/xiaomi/touch"
   local DISP_COMPAT_INC="${BUILDER_DIR}/oot/display-compat/include"
   local KGSL_COMPAT_INC="${BUILDER_DIR}/oot/kgsl-compat/include"
   if [ -d "${WORKDIR}/modules/compat-7.3/display-compat/include" ]; then
@@ -219,6 +220,17 @@ build_oot_display() {
     KCFLAGS="-I${WORKDIR}/modules/xiaomi/include -Wno-error" \
     modules 2>&1 | tee -a "${DIST_DIR}/oot_display_build.log"
   local XM_RC="${PIPESTATUS[0]}"
+
+  local TOUCH_SYMS=""
+  [ -f "${XIAOMI_MISC_DIR}/Module.symvers" ] && TOUCH_SYMS="${XIAOMI_MISC_DIR}/Module.symvers"
+  log "=== Building xiaomi/touch modules (M19 sky: xiaomi_touch, nvt_36672c, fts_8720) ===" | tee -a "${DIST_DIR}/oot_display_build.log"
+  make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
+    M="${XIAOMI_TOUCH_DIR}" \
+    KERNEL_SRC="${WORKDIR}/kernel" \
+    KBUILD_EXTRA_SYMBOLS="${TOUCH_SYMS}" \
+    KCFLAGS="-I${WORKDIR}/modules/xiaomi/include -Wno-error" \
+    xiaomi_touch.ko nvt_36672c.ko fts_8720.ko 2>&1 | tee -a "${DIST_DIR}/oot_display_build.log"
+  local XT_RC="${PIPESTATUS[0]}"
 
   log "=== Building mm-drivers/sync_fence (sync_fence.ko) ===" | tee -a "${DIST_DIR}/oot_display_build.log"
   make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
@@ -253,13 +265,16 @@ build_oot_display() {
   log "Display distinct error lines: $(wc -l < "${DIST_DIR}/oot_display_errors.txt")"
   head -n 250 "${DIST_DIR}/oot_display_errors.txt" || true
   mkdir -p "${DIST_DIR}/oot_display"
-  for ko in "${XIAOMI_MISC_DIR}"/*.ko "${SYNC_FENCE_DIR}"/*.ko "${DISP_ROOT}/msm"/*.ko; do
+  for ko in "${XIAOMI_MISC_DIR}"/*.ko "${XIAOMI_TOUCH_DIR}"/*.ko "${SYNC_FENCE_DIR}"/*.ko "${DISP_ROOT}/msm"/*.ko; do
     [ -f "${ko}" ] && cp -f "${ko}" "${DIST_DIR}/oot_display/"
   done
   ls -lh "${DIST_DIR}/oot_display/" || true
   if [ "${XM_RC}" -ne 0 ] || [ "${SF_RC}" -ne 0 ] || [ "${DISP_RC}" -ne 0 ]; then
-    log "oot_display exit codes: xiaomi_misc=${XM_RC} sync_fence=${SF_RC} msm_drm=${DISP_RC}"
+    log "oot_display exit codes: xiaomi_misc=${XM_RC} xiaomi_touch=${XT_RC} sync_fence=${SF_RC} msm_drm=${DISP_RC}"
     return 1
+  fi
+  if [ "${XT_RC}" -ne 0 ]; then
+    log "WARNING: xiaomi_touch exit code=${XT_RC} (continuing; check oot_display_build.log)"
   fi
   return 0
 }
