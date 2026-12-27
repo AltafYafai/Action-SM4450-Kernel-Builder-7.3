@@ -18,7 +18,7 @@ on:
           - thin
           - full
       build_target:
-        description: 'drivers_only (~1 min) | bringup (Image + dtb + ported drivers) | image_only | bootimg | oot_kgsl'
+        description: 'drivers_only (~1 min) | bringup | image_only | bootimg | oot_kgsl | oot_display'
         required: true
         default: 'drivers_only'
         type: choice
@@ -28,6 +28,7 @@ on:
           - image_only
           - bootimg
           - oot_kgsl
+          - oot_display
       extra_targets:
         description: 'Optional extra make targets (space-separated)'
         required: false

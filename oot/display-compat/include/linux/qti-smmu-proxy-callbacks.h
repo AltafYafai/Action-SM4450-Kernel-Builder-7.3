@@ -1,0 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#ifndef _DISP_COMPAT_LINUX_QTI_SMMU_PROXY_CALLBACKS_H
+#define _DISP_COMPAT_LINUX_QTI_SMMU_PROXY_CALLBACKS_H
+#endif

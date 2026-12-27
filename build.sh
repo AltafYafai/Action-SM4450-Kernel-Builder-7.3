@@ -17,7 +17,7 @@ DTS_BRANCH="${DTS_BRANCH:-lineage-24.0}"
 MODULES_REPO="${MODULES_REPO:-https://github.com/AltafYafai/android_kernel_xiaomi_sm4450-modules.git}"
 MODULES_BRANCH="${MODULES_BRANCH:-lineage-24.0}"
 LTO_MODE="${LTO_MODE:-none}"            # none | thin | full
-BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only | bootimg | oot_kgsl
+BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only | bootimg | oot_kgsl | oot_display
 CLANG_TAG="${CLANG_TAG:-clang-r596125}"
 CLANG_REF="${CLANG_REF:-refs/tags/android-17.0.0_r2}"
 EXTRA_TARGETS="${EXTRA_TARGETS:-}"
@@ -212,6 +212,81 @@ case "${BUILD_TARGET}" in
     log "ccache stats:"
     ccache -s || true
     exit "${KGSL_RC}"
+    ;;
+  oot_display)
+    if [ ! -d "${WORKDIR}/modules/.git" ]; then
+      log "Cloning modules (${MODULES_BRANCH})..."
+      git clone --depth=1 --single-branch -b "${MODULES_BRANCH}" "${MODULES_REPO}" "${WORKDIR}/modules"
+    fi
+    log "Building kernel Image + modules for real Module.symvers before oot_display..."
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" Image modules
+    DISP_ROOT="${WORKDIR}/modules/qcom/opensource/display-drivers"
+    SYNC_FENCE_DIR="${WORKDIR}/modules/qcom/opensource/mm-drivers/sync_fence"
+    XIAOMI_MISC_DIR="${WORKDIR}/modules/xiaomi/misc"
+    if [ -d "${BUILDER_DIR}/oot/display-compat/patches" ]; then
+      for p in "${BUILDER_DIR}/oot/display-compat/patches"/*.patch; do
+        [ -f "${p}" ] || continue
+        if git -C "${WORKDIR}/modules" apply --reverse --check "${p}" >/dev/null 2>&1; then
+          log "Patch already applied: $(basename "${p}")"
+        else
+          log "Applying patch: $(basename "${p}")"
+          git -C "${WORKDIR}/modules" apply "${p}"
+        fi
+      done
+    fi
+    set +e
+    : > "${DIST_DIR}/oot_display_build.log"
+    log "=== Building xiaomi/misc modules ===" | tee -a "${DIST_DIR}/oot_display_build.log"
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
+      M="${XIAOMI_MISC_DIR}" \
+      KERNEL_SRC="${WORKDIR}/kernel" \
+      KCFLAGS="-I${WORKDIR}/modules/xiaomi/include -Wno-error" \
+      modules 2>&1 | tee -a "${DIST_DIR}/oot_display_build.log"
+    XM_RC="${PIPESTATUS[0]}"
+
+    log "=== Building mm-drivers/sync_fence (sync_fence.ko) ===" | tee -a "${DIST_DIR}/oot_display_build.log"
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
+      M="${SYNC_FENCE_DIR}" \
+      SYNC_FENCE_ROOT="${WORKDIR}/modules/qcom/opensource/mm-drivers/" \
+      KERNEL_SRC="${WORKDIR}/kernel" \
+      KCFLAGS="-I${WORKDIR}/modules/qcom/opensource/mm-drivers/sync_fence/include -Wno-error" \
+      modules 2>&1 | tee -a "${DIST_DIR}/oot_display_build.log"
+    SF_RC="${PIPESTATUS[0]}"
+
+    EXTRA_SYMS=""
+    [ -f "${SYNC_FENCE_DIR}/Module.symvers" ] && EXTRA_SYMS="${EXTRA_SYMS} ${SYNC_FENCE_DIR}/Module.symvers"
+    [ -f "${XIAOMI_MISC_DIR}/Module.symvers" ] && EXTRA_SYMS="${EXTRA_SYMS} ${XIAOMI_MISC_DIR}/Module.symvers"
+    EXTRA_SYMS="${EXTRA_SYMS# }"
+
+    log "=== Building display-drivers/msm (msm_drm.ko, ravelin config) ===" | tee -a "${DIST_DIR}/oot_display_build.log"
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
+      M="${DISP_ROOT}/msm" \
+      DISPLAY_ROOT="${DISP_ROOT}" \
+      KERNEL_SRC="${WORKDIR}/kernel" \
+      CONFIG_ARCH_PARROT=n \
+      CONFIG_ARCH_RAVELIN=y \
+      CONFIG_DRM_MSM=m \
+      KBUILD_EXTRA_SYMBOLS="${EXTRA_SYMS}" \
+      KCFLAGS="-I${BUILDER_DIR}/oot/display-compat/include -I${BUILDER_DIR}/oot/kgsl-compat/include -I${WORKDIR}/kernel/drivers/misc/qcom_smcinvoke -I${WORKDIR}/modules/xiaomi/include -Wno-error" \
+      ${EXTRA_TARGETS} \
+      modules 2>&1 | tee -a "${DIST_DIR}/oot_display_build.log"
+    DISP_RC="${PIPESTATUS[0]}"
+    set -e
+    grep -E "error:|fatal error:|ERROR: modpost|undefined!" "${DIST_DIR}/oot_display_build.log" | sort -u > "${DIST_DIR}/oot_display_errors.txt" || true
+    log "Distinct error lines: $(wc -l < "${DIST_DIR}/oot_display_errors.txt")"
+    head -n 250 "${DIST_DIR}/oot_display_errors.txt" || true
+    mkdir -p "${DIST_DIR}/oot_display"
+    for ko in "${XIAOMI_MISC_DIR}"/*.ko "${SYNC_FENCE_DIR}"/*.ko "${DISP_ROOT}/msm"/*.ko; do
+      [ -f "${ko}" ] && cp -f "${ko}" "${DIST_DIR}/oot_display/"
+    done
+    ls -lh "${DIST_DIR}/oot_display/" || true
+    log "ccache stats:"
+    ccache -s || true
+    if [ "${XM_RC}" -ne 0 ] || [ "${SF_RC}" -ne 0 ] || [ "${DISP_RC}" -ne 0 ]; then
+      log "oot_display exit codes: xiaomi_misc=${XM_RC} sync_fence=${SF_RC} msm_drm=${DISP_RC}"
+      exit 1
+    fi
+    exit 0
     ;;
 esac
 

@@ -1,0 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#ifndef _DISP_COMPAT_LINUX_MSM_DMA_IOMMU_MAPPING_H
+#define _DISP_COMPAT_LINUX_MSM_DMA_IOMMU_MAPPING_H
+#endif
