@@ -358,7 +358,6 @@ for ov in ravelin-sky-overlay.dtso ravelin-sky-4gb-overlay.dtso; do
   {
     cat "${WORKDIR}/devicetrees/qcom/${ov}"
     cat <<'DTBO_EOF'
-#include <dt-bindings/clock/qcom,aop-qmp.h>
 #include <dt-bindings/clock/qcom,rpmh.h>
 #include <dt-bindings/clock/qcom,sm4450-gcc.h>
 #include <dt-bindings/clock/qcom,sm4450-gpucc.h>
