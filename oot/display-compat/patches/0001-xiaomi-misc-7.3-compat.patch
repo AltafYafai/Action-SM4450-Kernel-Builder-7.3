@@ -1,5 +1,5 @@
 diff --git a/xiaomi/misc/hardware_info.c b/xiaomi/misc/hardware_info.c
-index 357a29a..92b91e8 100755
+index 357a29a..b0652b9 100755
 --- a/xiaomi/misc/hardware_info.c
 +++ b/xiaomi/misc/hardware_info.c
 @@ -10,6 +10,7 @@
@@ -40,5 +40,12 @@ index 357a29a..92b91e8 100755
 -        return 0;
 +        return;
  }
+ 
+ 
+@@ -336,5 +337,6 @@ module_exit(hardwareinfo_exit_module);
+ 
+ MODULE_LICENSE("GPL");
+ MODULE_AUTHOR("Ming He <heming@wingtech.com>");
++MODULE_DESCRIPTION("Xiaomi hardware info driver");
  
  
