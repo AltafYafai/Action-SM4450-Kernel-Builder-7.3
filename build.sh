@@ -12,10 +12,10 @@ BUILDER_DIR="${BUILDER_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 
 KERNEL_REPO_SLUG="${KERNEL_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450_7.3}"
 KERNEL_BRANCH="${KERNEL_BRANCH:-bringup/android18-7.3}"
-DTS_REPO="${DTS_REPO:-https://github.com/AltafYafai/android_kernel_xiaomi_sm4450-devicetrees.git}"
-DTS_BRANCH="${DTS_BRANCH:-lineage-24.0}"
-MODULES_REPO="${MODULES_REPO:-https://github.com/AltafYafai/android_kernel_xiaomi_sm4450-modules.git}"
-MODULES_BRANCH="${MODULES_BRANCH:-lineage-24.0}"
+DTS_REPO_SLUG="${DTS_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450-devicetrees_7.3}"
+DTS_BRANCH="${DTS_BRANCH:-bringup/android18-7.3}"
+MODULES_REPO_SLUG="${MODULES_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3}"
+MODULES_BRANCH="${MODULES_BRANCH:-bringup/android18-7.3}"
 LTO_MODE="${LTO_MODE:-none}"            # none | thin | full
 BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only | bootimg | oot_kgsl | oot_display
 CLANG_TAG="${CLANG_TAG:-clang-r596125}"
@@ -52,24 +52,27 @@ fi
 export PATH="${TOOLCHAIN_DIR}/bin:${PATH}"
 log "Using Clang: $(clang --version | head -n 1)"
 
+clone_repo() {
+  local slug="$1" branch="$2" dest="$3"
+  if [ -n "${KERNEL_REPO_TOKEN:-}" ]; then
+    git clone --depth=1 --single-branch -b "${branch}" \
+      "https://x-access-token:${KERNEL_REPO_TOKEN}@github.com/${slug}.git" "${dest}"
+  else
+    git clone --depth=1 --single-branch -b "${branch}" \
+      "https://github.com/${slug}.git" "${dest}"
+  fi
+}
+
 # 2. Clone kernel (uses KERNEL_REPO_TOKEN when repo is private)
 if [ ! -d "${WORKDIR}/kernel/.git" ]; then
   log "Cloning ${KERNEL_REPO_SLUG} (${KERNEL_BRANCH})..."
-  if [ -n "${KERNEL_REPO_TOKEN:-}" ]; then
-    git clone --depth=1 --single-branch -b "${KERNEL_BRANCH}" \
-      "https://x-access-token:${KERNEL_REPO_TOKEN}@github.com/${KERNEL_REPO_SLUG}.git" \
-      "${WORKDIR}/kernel"
-  else
-    git clone --depth=1 --single-branch -b "${KERNEL_BRANCH}" \
-      "https://github.com/${KERNEL_REPO_SLUG}.git" \
-      "${WORKDIR}/kernel"
-  fi
+  clone_repo "${KERNEL_REPO_SLUG}" "${KERNEL_BRANCH}" "${WORKDIR}/kernel"
 fi
 
 # 2b. Clone devicetrees for sky DTB/DTBO compilation
 if [ ! -d "${WORKDIR}/devicetrees/.git" ]; then
-  log "Cloning devicetrees (${DTS_BRANCH})..."
-  git clone --depth=1 --single-branch -b "${DTS_BRANCH}" "${DTS_REPO}" "${WORKDIR}/devicetrees"
+  log "Cloning ${DTS_REPO_SLUG} (${DTS_BRANCH})..."
+  clone_repo "${DTS_REPO_SLUG}" "${DTS_BRANCH}" "${WORKDIR}/devicetrees"
 fi
 
 # 3. Configure
@@ -171,13 +174,17 @@ case "${BUILD_TARGET}" in
     ;;
   oot_kgsl)
     if [ ! -d "${WORKDIR}/modules/.git" ]; then
-      log "Cloning modules (${MODULES_BRANCH})..."
-      git clone --depth=1 --single-branch -b "${MODULES_BRANCH}" "${MODULES_REPO}" "${WORKDIR}/modules"
+      log "Cloning ${MODULES_REPO_SLUG} (${MODULES_BRANCH})..."
+      clone_repo "${MODULES_REPO_SLUG}" "${MODULES_BRANCH}" "${WORKDIR}/modules"
     fi
     log "Building kernel Image + modules for real Module.symvers before oot_kgsl..."
     make "${MAKE_ARGS[@]}" -j"${JOBS}" Image modules
     KGSL_DIR="${WORKDIR}/modules/qcom/opensource/graphics-kernel"
-    if [ -d "${BUILDER_DIR}/oot/kgsl-compat/patches" ]; then
+    KGSL_COMPAT_INC="${BUILDER_DIR}/oot/kgsl-compat/include"
+    if [ -d "${WORKDIR}/modules/compat-7.3/kgsl-compat/include" ]; then
+      KGSL_COMPAT_INC="${WORKDIR}/modules/compat-7.3/kgsl-compat/include"
+      log "Using integrated compat-7.3 KGSL headers and patches from ${MODULES_REPO_SLUG}"
+    elif [ -d "${BUILDER_DIR}/oot/kgsl-compat/patches" ]; then
       for p in "${BUILDER_DIR}/oot/kgsl-compat/patches"/*.patch; do
         [ -f "${p}" ] || continue
         if git -C "${WORKDIR}/modules" apply --reverse --check "${p}" >/dev/null 2>&1; then
@@ -196,7 +203,7 @@ case "${BUILD_TARGET}" in
       M="${KGSL_DIR}" \
       KGSL_PATH="${KGSL_DIR}" \
       KERNEL_SRC="${WORKDIR}/kernel" \
-      KCFLAGS="-I${BUILDER_DIR}/oot/kgsl-compat/include -I${WORKDIR}/kernel/drivers/misc/qcom_smcinvoke" \
+      KCFLAGS="-I${KGSL_COMPAT_INC} -I${WORKDIR}/kernel/drivers/misc/qcom_smcinvoke" \
       CONFIG_QCOM_KGSL=m \
       ${EXTRA_TARGETS} \
       modules 2>&1 | tee "${DIST_DIR}/oot_kgsl_build.log"
@@ -215,15 +222,21 @@ case "${BUILD_TARGET}" in
     ;;
   oot_display)
     if [ ! -d "${WORKDIR}/modules/.git" ]; then
-      log "Cloning modules (${MODULES_BRANCH})..."
-      git clone --depth=1 --single-branch -b "${MODULES_BRANCH}" "${MODULES_REPO}" "${WORKDIR}/modules"
+      log "Cloning ${MODULES_REPO_SLUG} (${MODULES_BRANCH})..."
+      clone_repo "${MODULES_REPO_SLUG}" "${MODULES_BRANCH}" "${WORKDIR}/modules"
     fi
     log "Building kernel Image + modules for real Module.symvers before oot_display..."
     make "${MAKE_ARGS[@]}" -j"${JOBS}" Image modules
     DISP_ROOT="${WORKDIR}/modules/qcom/opensource/display-drivers"
     SYNC_FENCE_DIR="${WORKDIR}/modules/qcom/opensource/mm-drivers/sync_fence"
     XIAOMI_MISC_DIR="${WORKDIR}/modules/xiaomi/misc"
-    if [ -d "${BUILDER_DIR}/oot/display-compat/patches" ]; then
+    DISP_COMPAT_INC="${BUILDER_DIR}/oot/display-compat/include"
+    KGSL_COMPAT_INC="${BUILDER_DIR}/oot/kgsl-compat/include"
+    if [ -d "${WORKDIR}/modules/compat-7.3/display-compat/include" ]; then
+      DISP_COMPAT_INC="${WORKDIR}/modules/compat-7.3/display-compat/include"
+      KGSL_COMPAT_INC="${WORKDIR}/modules/compat-7.3/kgsl-compat/include"
+      log "Using integrated compat-7.3 display headers and patches from ${MODULES_REPO_SLUG}"
+    elif [ -d "${BUILDER_DIR}/oot/display-compat/patches" ]; then
       for p in "${BUILDER_DIR}/oot/display-compat/patches"/*.patch; do
         [ -f "${p}" ] || continue
         if git -C "${WORKDIR}/modules" apply --reverse --check "${p}" >/dev/null 2>&1; then
@@ -268,7 +281,7 @@ case "${BUILD_TARGET}" in
       CONFIG_DRM_MSM=m \
       CONFIG_DRM_SDE_VM=n \
       KBUILD_EXTRA_SYMBOLS="${EXTRA_SYMS}" \
-      KCFLAGS="-include ${BUILDER_DIR}/oot/display-compat/include/display_compat.h -I${BUILDER_DIR}/oot/display-compat/include -I${BUILDER_DIR}/oot/kgsl-compat/include -I${WORKDIR}/kernel/drivers/misc/qcom_smcinvoke -I${WORKDIR}/modules/xiaomi/include -Wno-error" \
+      KCFLAGS="-include ${DISP_COMPAT_INC}/display_compat.h -I${DISP_COMPAT_INC} -I${KGSL_COMPAT_INC} -I${WORKDIR}/kernel/drivers/misc/qcom_smcinvoke -I${WORKDIR}/modules/xiaomi/include -Wno-error" \
       ${EXTRA_TARGETS} \
       modules 2>&1 | tee -a "${DIST_DIR}/oot_display_build.log"
     DISP_RC="${PIPESTATUS[0]}"
@@ -297,7 +310,8 @@ DTC_FLAGS=(-Wno-unit_address_vs_reg -Wno-avoid_unnecessary_addr_size -Wno-alias_
 for base in ravelin-sky-base.dts ravelin-sky-4gb-base.dts; do
   {
     cat "${WORKDIR}/devicetrees/qcom/${base}"
-    if [ -f "${BUILDER_DIR}/config/sm4450-7.3-bringup.dtsi" ]; then
+    if [ -f "${BUILDER_DIR}/config/sm4450-7.3-bringup.dtsi" ] && \
+       ! grep -q "sm4450-7.3-bringup.dtsi" "${WORKDIR}/devicetrees/qcom/${base}"; then
       echo '#include "sm4450-7.3-bringup.dtsi"'
     fi
   } > "${WORKDIR}/out/${base}.src"

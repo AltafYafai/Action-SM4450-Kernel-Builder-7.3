@@ -100,12 +100,20 @@
 };
 
 /*
- * Native 7.3 arm-smmu + qcom adreno-smmu for KGSL GPU SMMU only.
- * Leave apps_smmu untouched until UFS/USB SMMU restoration.
- * Switch downstream vdd-supply regulator binding to GCC/GPUCC genpd (GPU_CC_CX_GDSC = 0).
+ * Native 7.3 arm-smmu + qcom adreno-smmu for KGSL GPU SMMU.
+ * Switch downstream vdd-supply regulator binding to GPUCC genpd (GPU_CC_CX_GDSC = 0).
  */
 &kgsl_smmu {
 	compatible = "qcom,smmu-500", "qcom,adreno-smmu", "arm,mmu-500";
 	power-domains = <&gpucc 0>;
 	/delete-property/ vdd-supply;
+};
+
+/*
+ * Native 7.3 arm-smmu for apps_smmu (required by smmu_sde_unsec/sec and rotator SMMU).
+ * Requires CONFIG_ARM_SMMU_DISABLE_BYPASS_BY_DEFAULT=n (set in sm4450_73_bringup.config)
+ * so unattached streams (ufshc_mem, dwc3_0) remain in bypass until restored.
+ */
+&apps_smmu {
+	compatible = "qcom,smmu-500", "arm,mmu-500";
 };
