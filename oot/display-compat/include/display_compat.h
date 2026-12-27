@@ -4,11 +4,15 @@
 
 #if defined(__KERNEL__) && !defined(__ASSEMBLY__)
 
+#include <linux/errno.h>
 #include <linux/of_device.h>
 #include <linux/string.h>
 #include <linux/timer.h>
+#include <linux/types.h>
 #include <linux/vmalloc.h>
 #include <drm/drm_print.h>
+
+struct device;
 
 /*
  * strlcpy was removed in Linux 6.8; display-drivers callers discard the return
@@ -45,6 +49,27 @@
 #define drm_atomic_state_get		drm_atomic_commit_get
 #define drm_atomic_state_init		drm_atomic_commit_init
 #define drm_atomic_state_put		drm_atomic_commit_put
+
+/*
+ * Downstream QCOM helpers absent from mainline Linux 7.3.5 headers.
+ * Defined here because Kbuild places kernel/include before KCFLAGS -I paths,
+ * which shadows #include_next wrappers for existing kernel headers.
+ */
+static inline int qcom_scm_mem_protect_sd_ctrl(u32 devid, phys_addr_t mem_addr,
+					       u64 mem_size, u32 vmid)
+{
+	return -EOPNOTSUPP;
+}
+
+static inline int rpmh_mode_solver_set(const struct device *dev, bool enable)
+{
+	return 0;
+}
+
+static inline int rpmh_write_sleep_and_wake(const struct device *dev)
+{
+	return 0;
+}
 
 #endif /* __KERNEL__ && !__ASSEMBLY__ */
 
