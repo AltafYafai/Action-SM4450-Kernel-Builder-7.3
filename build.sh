@@ -177,12 +177,15 @@ case "${BUILD_TARGET}" in
     log "Preparing kernel tree for out-of-tree msm_kgsl build..."
     make "${MAKE_ARGS[@]}" -j"${JOBS}" modules_prepare
     KGSL_DIR="${WORKDIR}/modules/qcom/opensource/graphics-kernel"
+    log "Resolved KGSL-relevant config symbols:"
+    grep -E "CONFIG_(ARM_SMMU|SHMEM|SYNC_FILE|PM_DEVFREQ|QCOM_LLCC|QCOM_SMCINVOKE|QCOM_SECURE_BUFFER|QCOM_VA_MINIDUMP|DEVFREQ_GOV_QCOM_ADRENO_TZ|DEVFREQ_GOV_QCOM_GPUBW_MON|QCOM_KGSL)=" "${OUT_DIR}/.config" || true
     log "Checking graphics-kernel (msm_kgsl.ko) compile against 7.3.5 (-k)..."
     set +e
     make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
       M="${KGSL_DIR}" \
       KGSL_PATH="${KGSL_DIR}" \
       KERNEL_SRC="${WORKDIR}/kernel" \
+      KCFLAGS="-I${BUILDER_DIR}/oot/kgsl-compat/include -I${WORKDIR}/kernel/drivers/misc/qcom_smcinvoke" \
       CONFIG_QCOM_KGSL=m \
       ${EXTRA_TARGETS} \
       modules 2>&1 | tee "${DIST_DIR}/oot_kgsl_build.log"
@@ -190,7 +193,7 @@ case "${BUILD_TARGET}" in
     set -e
     grep -E "error:|fatal error:" "${DIST_DIR}/oot_kgsl_build.log" | sort -u > "${DIST_DIR}/oot_kgsl_errors.txt" || true
     log "Distinct error lines: $(wc -l < "${DIST_DIR}/oot_kgsl_errors.txt")"
-    head -n 150 "${DIST_DIR}/oot_kgsl_errors.txt" || true
+    head -n 200 "${DIST_DIR}/oot_kgsl_errors.txt" || true
     if [ -f "${KGSL_DIR}/msm_kgsl.ko" ]; then
       cp -f "${KGSL_DIR}/msm_kgsl.ko" "${DIST_DIR}/"
       log "BUILT msm_kgsl.ko: $(ls -lh "${DIST_DIR}/msm_kgsl.ko")"
