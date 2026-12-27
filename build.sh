@@ -14,8 +14,10 @@ KERNEL_REPO_SLUG="${KERNEL_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450_7.
 KERNEL_BRANCH="${KERNEL_BRANCH:-bringup/android18-7.3}"
 DTS_REPO="${DTS_REPO:-https://github.com/AltafYafai/android_kernel_xiaomi_sm4450-devicetrees.git}"
 DTS_BRANCH="${DTS_BRANCH:-lineage-24.0}"
+MODULES_REPO="${MODULES_REPO:-https://github.com/AltafYafai/android_kernel_xiaomi_sm4450-modules.git}"
+MODULES_BRANCH="${MODULES_BRANCH:-lineage-24.0}"
 LTO_MODE="${LTO_MODE:-none}"            # none | thin | full
-BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only
+BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only | bootimg | oot_kgsl
 CLANG_TAG="${CLANG_TAG:-clang-r596125}"
 CLANG_REF="${CLANG_REF:-refs/tags/android-17.0.0_r2}"
 EXTRA_TARGETS="${EXTRA_TARGETS:-}"
@@ -166,6 +168,36 @@ case "${BUILD_TARGET}" in
     strings "${DIST_DIR}/Image" | grep -m 1 "^Linux version "
     log "Building in-tree modules (Gate 2 minimal set)..."
     make "${MAKE_ARGS[@]}" -j"${JOBS}" modules
+    ;;
+  oot_kgsl)
+    if [ ! -d "${WORKDIR}/modules/.git" ]; then
+      log "Cloning modules (${MODULES_BRANCH})..."
+      git clone --depth=1 --single-branch -b "${MODULES_BRANCH}" "${MODULES_REPO}" "${WORKDIR}/modules"
+    fi
+    log "Preparing kernel tree for out-of-tree msm_kgsl build..."
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" modules_prepare
+    KGSL_DIR="${WORKDIR}/modules/qcom/opensource/graphics-kernel"
+    log "Checking graphics-kernel (msm_kgsl.ko) compile against 7.3.5 (-k)..."
+    set +e
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" -k \
+      M="${KGSL_DIR}" \
+      KGSL_PATH="${KGSL_DIR}" \
+      KERNEL_SRC="${WORKDIR}/kernel" \
+      CONFIG_QCOM_KGSL=m \
+      ${EXTRA_TARGETS} \
+      modules 2>&1 | tee "${DIST_DIR}/oot_kgsl_build.log"
+    KGSL_RC="${PIPESTATUS[0]}"
+    set -e
+    grep -E "error:|fatal error:" "${DIST_DIR}/oot_kgsl_build.log" | sort -u > "${DIST_DIR}/oot_kgsl_errors.txt" || true
+    log "Distinct error lines: $(wc -l < "${DIST_DIR}/oot_kgsl_errors.txt")"
+    head -n 150 "${DIST_DIR}/oot_kgsl_errors.txt" || true
+    if [ -f "${KGSL_DIR}/msm_kgsl.ko" ]; then
+      cp -f "${KGSL_DIR}/msm_kgsl.ko" "${DIST_DIR}/"
+      log "BUILT msm_kgsl.ko: $(ls -lh "${DIST_DIR}/msm_kgsl.ko")"
+    fi
+    log "ccache stats:"
+    ccache -s || true
+    exit "${KGSL_RC}"
     ;;
 esac
 
