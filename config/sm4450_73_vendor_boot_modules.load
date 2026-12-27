@@ -42,10 +42,12 @@ i2c-qcom-geni.ko
 spi-geni-qcom.ko
 qcom_geni_serial.ko
 bam_dma.ko
+gpi.ko
 sdhci-msm.ko
 cqhci.ko
 qcom-pdc.ko
 qcom-spmi-pmic.ko
+pinctrl-spmi-gpio.ko
 qcom-rpmh-regulator.ko
 qcom-gdsc-regulator.ko
 qcom-pon.ko
