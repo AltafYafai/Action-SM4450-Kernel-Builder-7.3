@@ -266,8 +266,9 @@ case "${BUILD_TARGET}" in
       CONFIG_ARCH_PARROT=n \
       CONFIG_ARCH_RAVELIN=y \
       CONFIG_DRM_MSM=m \
+      CONFIG_DRM_SDE_VM=n \
       KBUILD_EXTRA_SYMBOLS="${EXTRA_SYMS}" \
-      KCFLAGS="-I${BUILDER_DIR}/oot/display-compat/include -I${BUILDER_DIR}/oot/kgsl-compat/include -I${WORKDIR}/kernel/drivers/misc/qcom_smcinvoke -I${WORKDIR}/modules/xiaomi/include -Wno-error" \
+      KCFLAGS="-include ${BUILDER_DIR}/oot/display-compat/include/display_compat.h -I${BUILDER_DIR}/oot/display-compat/include -I${BUILDER_DIR}/oot/kgsl-compat/include -I${WORKDIR}/kernel/drivers/misc/qcom_smcinvoke -I${WORKDIR}/modules/xiaomi/include -Wno-error" \
       ${EXTRA_TARGETS} \
       modules 2>&1 | tee -a "${DIST_DIR}/oot_display_build.log"
     DISP_RC="${PIPESTATUS[0]}"

@@ -1,0 +1,44 @@
+diff --git a/xiaomi/misc/hardware_info.c b/xiaomi/misc/hardware_info.c
+index 357a29a..92b91e8 100755
+--- a/xiaomi/misc/hardware_info.c
++++ b/xiaomi/misc/hardware_info.c
+@@ -10,6 +10,7 @@
+ #include <linux/hardware_info.h>
+ 
+ #include <linux/of_platform.h>
++#include <linux/platform_device.h>
+ 
+ 
+ char Lcm_name[HARDWARE_MAX_ITEM_LONGTH];
+@@ -43,13 +44,13 @@ char* hardwareinfo_items[HARDWARE_MAX_ITEM] =
+ 
+ void set_tpinfo_gki(char *TPINFO)
+ {
+-	strlcpy(tp_hardware_info, TPINFO, HARDWARE_MAX_ITEM_LONGTH);
++	strscpy(tp_hardware_info, TPINFO, HARDWARE_MAX_ITEM_LONGTH);
+ }
+ EXPORT_SYMBOL(set_tpinfo_gki);
+ 
+ void set_panel_name_gki(char *panel_name)
+ {
+-	strlcpy(Lcm_name, panel_name, HARDWARE_MAX_ITEM_LONGTH);
++	strscpy(Lcm_name, panel_name, HARDWARE_MAX_ITEM_LONGTH);
+ }
+ EXPORT_SYMBOL(set_panel_name_gki);
+ 
+@@ -265,13 +266,13 @@ static int boardinfo_probe(struct platform_device *pdev)
+         return 0;
+ }
+ 
+-static int boardinfo_remove(struct platform_device *pdev)
++static void boardinfo_remove(struct platform_device *pdev)
+ {
+         struct device *dev = &pdev->dev;
+ 
+         device_remove_file(dev, &dev_attr_boardinfo);
+         dev_info(&pdev->dev, "%s\n", __func__);
+-        return 0;
++        return;
+ }
+ 
+ 

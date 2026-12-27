@@ -1,0 +1,1019 @@
+diff --git a/qcom/opensource/display-drivers/config/gki_ravelindispconf.h b/qcom/opensource/display-drivers/config/gki_ravelindispconf.h
+index 3750bec..21a1c00 100644
+--- a/qcom/opensource/display-drivers/config/gki_ravelindispconf.h
++++ b/qcom/opensource/display-drivers/config/gki_ravelindispconf.h
+@@ -14,6 +14,6 @@
+ #define CONFIG_QCOM_MDSS_PLL 1
+ #define CONFIG_GKI_DISPLAY 1
+ #define CONFIG_DRM_SDE_RSC 1
+-#define CONFIG_DRM_SDE_VM 1
++/* #undef CONFIG_DRM_SDE_VM */
+ #define CONFIG_MSM_SDE_ROTATOR 1
+ #define CONFIG_MSM_SDE_ROTATOR_EVTLOG_DEBUG 1
+diff --git a/qcom/opensource/display-drivers/msm/dsi/dsi_ctrl.c b/qcom/opensource/display-drivers/msm/dsi/dsi_ctrl.c
+index 88e5f15..4086fb2 100644
+--- a/qcom/opensource/display-drivers/msm/dsi/dsi_ctrl.c
++++ b/qcom/opensource/display-drivers/msm/dsi/dsi_ctrl.c
+@@ -1967,9 +1967,9 @@ static int dsi_ctrl_buffer_deinit(struct dsi_ctrl *dsi_ctrl)
+ 
+ 		msm_gem_put_iova(dsi_ctrl->tx_cmd_buf, aspace);
+ 
+-		mutex_lock(&dsi_ctrl->drm_dev->struct_mutex);
++		mutex_lock(&((struct msm_drm_private *)dsi_ctrl->drm_dev->dev_private)->struct_mutex);
+ 		msm_gem_free_object(dsi_ctrl->tx_cmd_buf);
+-		mutex_unlock(&dsi_ctrl->drm_dev->struct_mutex);
++		mutex_unlock(&((struct msm_drm_private *)dsi_ctrl->drm_dev->dev_private)->struct_mutex);
+ 		dsi_ctrl->tx_cmd_buf = NULL;
+ 	}
+ 
+@@ -2176,7 +2176,7 @@ fail:
+ 	return rc;
+ }
+ 
+-static int dsi_ctrl_dev_remove(struct platform_device *pdev)
++static void dsi_ctrl_dev_remove(struct platform_device *pdev)
+ {
+ 	int rc = 0;
+ 	struct dsi_ctrl *dsi_ctrl;
+@@ -2218,7 +2218,7 @@ static int dsi_ctrl_dev_remove(struct platform_device *pdev)
+ 	devm_kfree(&pdev->dev, dsi_ctrl);
+ 
+ 	platform_set_drvdata(pdev, NULL);
+-	return 0;
++	return;
+ }
+ 
+ static struct platform_driver dsi_ctrl_driver = {
+diff --git a/qcom/opensource/display-drivers/msm/dsi/dsi_display.c b/qcom/opensource/display-drivers/msm/dsi/dsi_display.c
+index e0ee733..a9fc98a 100644
+--- a/qcom/opensource/display-drivers/msm/dsi/dsi_display.c
++++ b/qcom/opensource/display-drivers/msm/dsi/dsi_display.c
+@@ -799,9 +799,9 @@ free_aspace_cb:
+ 	msm_gem_address_space_unregister_cb(display->aspace,
+ 			dsi_display_aspace_cb_locked, display);
+ free_gem:
+-	mutex_lock(&display->drm_dev->struct_mutex);
++	mutex_lock(&((struct msm_drm_private *)display->drm_dev->dev_private)->struct_mutex);
+ 	msm_gem_free_object(display->tx_cmd_buf);
+-	mutex_unlock(&display->drm_dev->struct_mutex);
++	mutex_unlock(&((struct msm_drm_private *)display->drm_dev->dev_private)->struct_mutex);
+ error:
+ 	return rc;
+ }
+@@ -6314,7 +6314,7 @@ end:
+ 	return rc;
+ }
+ 
+-int dsi_display_dev_remove(struct platform_device *pdev)
++void dsi_display_dev_remove(struct platform_device *pdev)
+ {
+ 	int rc = 0, i = 0;
+ 	struct dsi_display *display;
+@@ -6322,14 +6322,14 @@ int dsi_display_dev_remove(struct platform_device *pdev)
+ 
+ 	if (!pdev) {
+ 		DSI_ERR("Invalid device\n");
+-		return -EINVAL;
++		return;
+ 	}
+ 
+ 	display = platform_get_drvdata(pdev);
+ 	if (!display || !display->panel_node) {
+ 		DSI_ERR("invalid param, display %pK, display panel node %pK\n",
+ 				display, (display) ? display->panel_node : 0);
+-		return -EINVAL;
++		return;
+ 	}
+ 
+ 	if (xiaomi_touch_nb_registered && display->display_type &&
+@@ -6359,7 +6359,7 @@ int dsi_display_dev_remove(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, NULL);
+ 	devm_kfree(&pdev->dev, display);
+-	return rc;
++	return;
+ }
+ 
+ int dsi_display_get_num_of_displays(void)
+@@ -9108,7 +9108,12 @@ static void dsi_display_handle_poms_te(struct work_struct *work)
+ 	}
+ 
+ 	dsi = &panel->mipi_device;
+-	rc = mipi_dsi_dcs_set_tear_off(dsi);
++	{
++		struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
++
++		mipi_dsi_dcs_set_tear_off_multi(&dsi_ctx);
++		rc = dsi_ctx.accum_err;
++	}
+ 
+ error:
+ 	mutex_unlock(&panel->panel_lock);
+diff --git a/qcom/opensource/display-drivers/msm/dsi/dsi_display.h b/qcom/opensource/display-drivers/msm/dsi/dsi_display.h
+index caeb225..7e1f1dc 100644
+--- a/qcom/opensource/display-drivers/msm/dsi/dsi_display.h
++++ b/qcom/opensource/display-drivers/msm/dsi/dsi_display.h
+@@ -304,7 +304,7 @@ struct dsi_display {
+ };
+ 
+ int dsi_display_dev_probe(struct platform_device *pdev);
+-int dsi_display_dev_remove(struct platform_device *pdev);
++void dsi_display_dev_remove(struct platform_device *pdev);
+ 
+ /**
+  * dsi_display_get_num_of_displays() - returns number of display devices
+diff --git a/qcom/opensource/display-drivers/msm/dsi/dsi_drm.c b/qcom/opensource/display-drivers/msm/dsi/dsi_drm.c
+index 1a01990..4890acc 100644
+--- a/qcom/opensource/display-drivers/msm/dsi/dsi_drm.c
++++ b/qcom/opensource/display-drivers/msm/dsi/dsi_drm.c
+@@ -163,6 +163,7 @@ static void dsi_convert_to_msm_mode(const struct dsi_display_mode *dsi_mode,
+ }
+ 
+ static int dsi_bridge_attach(struct drm_bridge *bridge,
++			struct drm_encoder *encoder,
+ 			enum drm_bridge_attach_flags flags)
+ {
+ 	struct dsi_bridge *c_bridge = to_dsi_bridge(bridge);
+@@ -178,7 +179,7 @@ static int dsi_bridge_attach(struct drm_bridge *bridge,
+ 
+ }
+ 
+-static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
++static void dsi_bridge_pre_enable(struct drm_bridge *bridge, struct drm_atomic_commit *state)
+ {
+ 	int rc = 0;
+ 	struct dsi_bridge *c_bridge = to_dsi_bridge(bridge);
+@@ -237,7 +238,7 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
+ 									rc);
+ }
+ 
+-static void dsi_bridge_enable(struct drm_bridge *bridge)
++static void dsi_bridge_enable(struct drm_bridge *bridge, struct drm_atomic_commit *state)
+ {
+ 	int rc = 0;
+ 	struct dsi_bridge *c_bridge = to_dsi_bridge(bridge);
+@@ -274,7 +275,7 @@ static void dsi_bridge_enable(struct drm_bridge *bridge)
+ 	}
+ }
+ 
+-static void dsi_bridge_disable(struct drm_bridge *bridge)
++static void dsi_bridge_disable(struct drm_bridge *bridge, struct drm_atomic_commit *state)
+ {
+ 	int rc = 0;
+ 	struct dsi_display *display;
+@@ -310,7 +311,7 @@ static void dsi_bridge_disable(struct drm_bridge *bridge)
+ 	}
+ }
+ 
+-static void dsi_bridge_post_disable(struct drm_bridge *bridge)
++static void dsi_bridge_post_disable(struct drm_bridge *bridge, struct drm_atomic_commit *state)
+ {
+ 	int rc = 0;
+ 	struct dsi_display *display;
+@@ -714,10 +715,10 @@ int dsi_conn_get_mode_info(struct drm_connector *connector,
+ static const struct drm_bridge_funcs dsi_bridge_ops = {
+ 	.attach       = dsi_bridge_attach,
+ 	.mode_fixup   = dsi_bridge_mode_fixup,
+-	.pre_enable   = dsi_bridge_pre_enable,
+-	.enable       = dsi_bridge_enable,
+-	.disable      = dsi_bridge_disable,
+-	.post_disable = dsi_bridge_post_disable,
++	.atomic_pre_enable   = dsi_bridge_pre_enable,
++	.atomic_enable       = dsi_bridge_enable,
++	.atomic_disable      = dsi_bridge_disable,
++	.atomic_post_disable = dsi_bridge_post_disable,
+ 	.mode_set     = dsi_bridge_mode_set,
+ };
+ 
+diff --git a/qcom/opensource/display-drivers/msm/dsi/dsi_panel.c b/qcom/opensource/display-drivers/msm/dsi/dsi_panel.c
+index 02178ae..083a208 100644
+--- a/qcom/opensource/display-drivers/msm/dsi/dsi_panel.c
++++ b/qcom/opensource/display-drivers/msm/dsi/dsi_panel.c
+@@ -3877,8 +3877,14 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
+ 	}
+ 
+ 	panel->power_mode = SDE_MODE_DPMS_OFF;
+-	drm_panel_init(&panel->drm_panel, &panel->mipi_device.dev,
+-			NULL, DRM_MODE_CONNECTOR_DSI);
++	INIT_LIST_HEAD(&panel->drm_panel.list);
++	INIT_LIST_HEAD(&panel->drm_panel.followers);
++	mutex_init(&panel->drm_panel.follower_lock);
++	kref_init(&panel->drm_panel.refcount);
++	panel->drm_panel.container = panel;
++	panel->drm_panel.dev = &panel->mipi_device.dev;
++	panel->drm_panel.funcs = NULL;
++	panel->drm_panel.connector_type = DRM_MODE_CONNECTOR_DSI;
+ 	panel->mipi_device.dev.of_node = of_node;
+ 
+ 	drm_panel_add(&panel->drm_panel);
+@@ -3893,13 +3899,12 @@ error:
+ 
+ void dsi_panel_put(struct dsi_panel *panel)
+ {
+-	drm_panel_remove(&panel->drm_panel);
+-
+ 	/* free resources allocated for ESD check */
+ 	dsi_panel_esd_config_deinit(&panel->esd_config);
+ 
+ 	kfree(panel->avr_caps.avr_step_fps_list);
+-	kfree(panel);
++	/* drm_panel_remove() drops the last ref and frees panel via __drm_panel_free() */
++	drm_panel_remove(&panel->drm_panel);
+ }
+ 
+ int dsi_panel_drv_init(struct dsi_panel *panel,
+diff --git a/qcom/opensource/display-drivers/msm/dsi/dsi_phy.c b/qcom/opensource/display-drivers/msm/dsi/dsi_phy.c
+index c3b6fab..0d70354 100644
+--- a/qcom/opensource/display-drivers/msm/dsi/dsi_phy.c
++++ b/qcom/opensource/display-drivers/msm/dsi/dsi_phy.c
+@@ -483,7 +483,7 @@ fail:
+ 	return rc;
+ }
+ 
+-static int dsi_phy_driver_remove(struct platform_device *pdev)
++static void dsi_phy_driver_remove(struct platform_device *pdev)
+ {
+ 	int rc = 0;
+ 	struct msm_dsi_phy *phy = platform_get_drvdata(pdev);
+@@ -491,7 +491,7 @@ static int dsi_phy_driver_remove(struct platform_device *pdev)
+ 
+ 	if (!pdev || !phy) {
+ 		DSI_PHY_ERR(phy, "Invalid device\n");
+-		return -EINVAL;
++		return;
+ 	}
+ 
+ 	mutex_lock(&dsi_phy_list_lock);
+@@ -528,7 +528,7 @@ static int dsi_phy_driver_remove(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, NULL);
+ 
+-	return 0;
++	return;
+ }
+ 
+ static struct platform_driver dsi_phy_platform_driver = {
+diff --git a/qcom/opensource/display-drivers/msm/dsi/dsi_pll_10nm.c b/qcom/opensource/display-drivers/msm/dsi/dsi_pll_10nm.c
+index a81bf9b..e5f0351 100644
+--- a/qcom/opensource/display-drivers/msm/dsi/dsi_pll_10nm.c
++++ b/qcom/opensource/display-drivers/msm/dsi/dsi_pll_10nm.c
+@@ -493,22 +493,24 @@ static int dsi_pll_set_rate_stub(struct clk_hw *hw, unsigned long rate, unsigned
+ 	return 0;
+ }
+ 
+-static long dsi_pll_byteclk_round_rate(struct clk_hw *hw, unsigned long rate,
+-		unsigned long *parent_rate)
++static int dsi_pll_byteclk_determine_rate(struct clk_hw *hw,
++		struct clk_rate_request *req)
+ {
+ 	struct dsi_pll_clk *pll = to_pll_clk_hw(hw);
+ 	struct dsi_pll_resource *pll_res = pll->priv;
+ 
+-	return pll_res->byteclk_rate;
++	req->rate = pll_res->byteclk_rate;
++	return 0;
+ }
+ 
+-static long dsi_pll_pclk_round_rate(struct clk_hw *hw, unsigned long rate,
+-		unsigned long *parent_rate)
++static int dsi_pll_pclk_determine_rate(struct clk_hw *hw,
++		struct clk_rate_request *req)
+ {
+ 	struct dsi_pll_clk *pll = to_pll_clk_hw(hw);
+ 	struct dsi_pll_resource *pll_res = pll->priv;
+ 
+-	return pll_res->pclk_rate;
++	req->rate = pll_res->pclk_rate;
++	return 0;
+ }
+ 
+ static unsigned long dsi_pll_vco_recalc_rate(struct dsi_pll_resource *pll)
+@@ -635,7 +637,7 @@ static unsigned long dsi_pll_pclk_recalc_rate(struct clk_hw *hw, unsigned long p
+ static const struct clk_ops pll_byteclk_ops = {
+ 	.recalc_rate = dsi_pll_byteclk_recalc_rate,
+ 	.set_rate = dsi_pll_set_rate_stub,
+-	.round_rate = dsi_pll_byteclk_round_rate,
++	.determine_rate = dsi_pll_byteclk_determine_rate,
+ 	.prepare = dsi_pll_prepare_stub,
+ 	.unprepare = dsi_pll_unprepare_stub,
+ };
+@@ -643,7 +645,7 @@ static const struct clk_ops pll_byteclk_ops = {
+ static const struct clk_ops pll_pclk_ops = {
+ 	.recalc_rate = dsi_pll_pclk_recalc_rate,
+ 	.set_rate = dsi_pll_set_rate_stub,
+-	.round_rate = dsi_pll_pclk_round_rate,
++	.determine_rate = dsi_pll_pclk_determine_rate,
+ 	.prepare = dsi_pll_prepare_stub,
+ 	.unprepare = dsi_pll_unprepare_stub,
+ };
+diff --git a/qcom/opensource/display-drivers/msm/dsi/dsi_pll_4nm.c b/qcom/opensource/display-drivers/msm/dsi/dsi_pll_4nm.c
+index 12ab43d..360e9ab 100644
+--- a/qcom/opensource/display-drivers/msm/dsi/dsi_pll_4nm.c
++++ b/qcom/opensource/display-drivers/msm/dsi/dsi_pll_4nm.c
+@@ -634,22 +634,24 @@ static int dsi_pll_set_rate_stub(struct clk_hw *hw, unsigned long rate, unsigned
+ 	return 0;
+ }
+ 
+-static long dsi_pll_byteclk_round_rate(struct clk_hw *hw, unsigned long rate,
+-		unsigned long *parent_rate)
++static int dsi_pll_byteclk_determine_rate(struct clk_hw *hw,
++		struct clk_rate_request *req)
+ {
+ 	struct dsi_pll_clk *pll = to_pll_clk_hw(hw);
+ 	struct dsi_pll_resource *pll_res = pll->priv;
+ 
+-	return pll_res->byteclk_rate;
++	req->rate = pll_res->byteclk_rate;
++	return 0;
+ }
+ 
+-static long dsi_pll_pclk_round_rate(struct clk_hw *hw, unsigned long rate,
+-		unsigned long *parent_rate)
++static int dsi_pll_pclk_determine_rate(struct clk_hw *hw,
++		struct clk_rate_request *req)
+ {
+ 	struct dsi_pll_clk *pll = to_pll_clk_hw(hw);
+ 	struct dsi_pll_resource *pll_res = pll->priv;
+ 
+-	return pll_res->pclk_rate;
++	req->rate = pll_res->pclk_rate;
++	return 0;
+ }
+ 
+ static unsigned long dsi_pll_vco_recalc_rate(struct dsi_pll_resource *pll)
+@@ -779,7 +781,7 @@ static unsigned long dsi_pll_pclk_recalc_rate(struct clk_hw *hw, unsigned long p
+ static const struct clk_ops pll_byteclk_ops = {
+ 	.recalc_rate = dsi_pll_byteclk_recalc_rate,
+ 	.set_rate = dsi_pll_set_rate_stub,
+-	.round_rate = dsi_pll_byteclk_round_rate,
++	.determine_rate = dsi_pll_byteclk_determine_rate,
+ 	.prepare = dsi_pll_prepare_stub,
+ 	.unprepare = dsi_pll_unprepare_stub,
+ };
+@@ -787,7 +789,7 @@ static const struct clk_ops pll_byteclk_ops = {
+ static const struct clk_ops pll_pclk_ops = {
+ 	.recalc_rate = dsi_pll_pclk_recalc_rate,
+ 	.set_rate = dsi_pll_set_rate_stub,
+-	.round_rate = dsi_pll_pclk_round_rate,
++	.determine_rate = dsi_pll_pclk_determine_rate,
+ 	.prepare = dsi_pll_prepare_stub,
+ 	.unprepare = dsi_pll_unprepare_stub,
+ };
+diff --git a/qcom/opensource/display-drivers/msm/dsi/dsi_pll_5nm.c b/qcom/opensource/display-drivers/msm/dsi/dsi_pll_5nm.c
+index 17369a8..de063e2 100644
+--- a/qcom/opensource/display-drivers/msm/dsi/dsi_pll_5nm.c
++++ b/qcom/opensource/display-drivers/msm/dsi/dsi_pll_5nm.c
+@@ -684,22 +684,24 @@ static int dsi_pll_set_rate_stub(struct clk_hw *hw, unsigned long rate,
+ 	return 0;
+ }
+ 
+-static long dsi_pll_byteclk_round_rate(struct clk_hw *hw, unsigned long rate,
+-				unsigned long *parent_rate)
++static int dsi_pll_byteclk_determine_rate(struct clk_hw *hw,
++		struct clk_rate_request *req)
+ {
+ 	struct dsi_pll_clk *pll = to_pll_clk_hw(hw);
+ 	struct dsi_pll_resource *pll_res = pll->priv;
+ 
+-	return pll_res->byteclk_rate;
++	req->rate = pll_res->byteclk_rate;
++	return 0;
+ }
+ 
+-static long dsi_pll_pclk_round_rate(struct clk_hw *hw, unsigned long rate,
+-		unsigned long *parent_rate)
++static int dsi_pll_pclk_determine_rate(struct clk_hw *hw,
++		struct clk_rate_request *req)
+ {
+ 	struct dsi_pll_clk *pll = to_pll_clk_hw(hw);
+ 	struct dsi_pll_resource *pll_res = pll->priv;
+ 
+-	return pll_res->pclk_rate;
++	req->rate = pll_res->pclk_rate;
++	return 0;
+ }
+ 
+ static unsigned long dsi_pll_vco_recalc_rate(struct dsi_pll_resource *pll)
+@@ -837,7 +839,7 @@ static unsigned long dsi_pll_pclk_recalc_rate(struct clk_hw *hw,
+ static const struct clk_ops pll_byteclk_ops = {
+ 	.recalc_rate = dsi_pll_byteclk_recalc_rate,
+ 	.set_rate = dsi_pll_set_rate_stub,
+-	.round_rate = dsi_pll_byteclk_round_rate,
++	.determine_rate = dsi_pll_byteclk_determine_rate,
+ 	.prepare = dsi_pll_prepare_stub,
+ 	.unprepare = dsi_pll_unprepare_stub,
+ };
+@@ -845,7 +847,7 @@ static const struct clk_ops pll_byteclk_ops = {
+ static const struct clk_ops pll_pclk_ops = {
+ 	.recalc_rate = dsi_pll_pclk_recalc_rate,
+ 	.set_rate = dsi_pll_set_rate_stub,
+-	.round_rate = dsi_pll_pclk_round_rate,
++	.determine_rate = dsi_pll_pclk_determine_rate,
+ 	.prepare = dsi_pll_prepare_stub,
+ 	.unprepare = dsi_pll_unprepare_stub,
+ };
+diff --git a/qcom/opensource/display-drivers/msm/msm_cooling_device.c b/qcom/opensource/display-drivers/msm/msm_cooling_device.c
+index c2cc26e..3c9a66b 100644
+--- a/qcom/opensource/display-drivers/msm/msm_cooling_device.c
++++ b/qcom/opensource/display-drivers/msm/msm_cooling_device.c
+@@ -78,7 +78,7 @@ struct sde_cdev *backlight_cdev_register(struct device *dev,
+ 	else
+ 		disp_cdev->cdev_sf = 1;
+ 
+-	disp_cdev->cdev = thermal_of_cooling_device_register(dev->of_node,
++	disp_cdev->cdev = thermal_of_cooling_device_register(dev->of_node, 0,
+ 				(char *)dev_name(&bd->dev), disp_cdev,
+ 				&sde_cdev_ops);
+ 	if (IS_ERR_OR_NULL(disp_cdev->cdev)) {
+diff --git a/qcom/opensource/display-drivers/msm/msm_drv.c b/qcom/opensource/display-drivers/msm/msm_drv.c
+index 819349a..fc87d57 100644
+--- a/qcom/opensource/display-drivers/msm/msm_drv.c
++++ b/qcom/opensource/display-drivers/msm/msm_drv.c
+@@ -157,7 +157,6 @@ int msm_atomic_check(struct drm_device *dev,
+ 
+ static const struct drm_mode_config_funcs mode_config_funcs = {
+ 	.fb_create = msm_framebuffer_create,
+-	.output_poll_changed = msm_fb_output_poll_changed,
+ 	.atomic_check = msm_atomic_check,
+ 	.atomic_commit = msm_atomic_commit,
+ 	.atomic_state_alloc = msm_atomic_state_alloc,
+@@ -912,6 +911,7 @@ static int msm_drm_component_init(struct device *dev)
+ 	INIT_LIST_HEAD(&priv->inactive_list);
+ 	INIT_LIST_HEAD(&priv->vm_client_list);
+ 	mutex_init(&priv->mm_lock);
++	mutex_init(&priv->struct_mutex);
+ 
+ 	mutex_init(&priv->vm_client_lock);
+ 
+@@ -1118,10 +1118,10 @@ static void msm_postclose(struct drm_device *dev, struct drm_file *file)
+ 	if (kms->funcs && kms->funcs->postclose)
+ 		kms->funcs->postclose(kms, file);
+ 
+-	mutex_lock(&dev->struct_mutex);
++	mutex_lock(&priv->struct_mutex);
+ 	if (ctx == priv->lastctx)
+ 		priv->lastctx = NULL;
+-	mutex_unlock(&dev->struct_mutex);
++	mutex_unlock(&priv->struct_mutex);
+ 
+ 	mutex_lock(&ctx->power_lock);
+ 	if (ctx->enable_refcnt) {
+@@ -1185,7 +1185,7 @@ static void msm_lastclose(struct drm_device *dev)
+ 	msm_atomic_flush_display_threads(priv);
+ 
+ 	if (priv->fbdev) {
+-		rc = drm_fb_helper_restore_fbdev_mode_unlocked(priv->fbdev);
++		rc = drm_fb_helper_restore_fbdev_mode_unlocked(priv->fbdev, false);
+ 		if (rc)
+ 			DRM_ERROR("restore FBDEV mode failed: %d\n", rc);
+ 	} else if (kms && kms->client.dev) {
+@@ -1285,7 +1285,7 @@ static int msm_ioctl_gem_madvise(struct drm_device *dev, void *data,
+ 		return -EINVAL;
+ 	}
+ 
+-	ret = mutex_lock_interruptible(&dev->struct_mutex);
++	ret = mutex_lock_interruptible(&priv->struct_mutex);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -1304,7 +1304,7 @@ static int msm_ioctl_gem_madvise(struct drm_device *dev, void *data,
+ 	drm_gem_object_put(obj);
+ 
+ unlock:
+-	mutex_unlock(&dev->struct_mutex);
++	mutex_unlock(&priv->struct_mutex);
+ 	return ret;
+ }
+ 
+diff --git a/qcom/opensource/display-drivers/msm/msm_drv.h b/qcom/opensource/display-drivers/msm/msm_drv.h
+index 84fdf94..763814c 100644
+--- a/qcom/opensource/display-drivers/msm/msm_drv.h
++++ b/qcom/opensource/display-drivers/msm/msm_drv.h
+@@ -1036,6 +1036,7 @@ struct msm_drm_private {
+ 	 */
+ 	struct list_head inactive_list;
+ 	struct mutex mm_lock;
++	struct mutex struct_mutex;
+ 
+ 	struct workqueue_struct *wq;
+ 
+@@ -1296,7 +1297,8 @@ struct drm_framebuffer *msm_framebuffer_init(struct drm_device *dev,
+ 		const struct drm_mode_fb_cmd2 *mode_cmd,
+ 		struct drm_gem_object **bos);
+ struct drm_framebuffer *msm_framebuffer_create(struct drm_device *dev,
+-		struct drm_file *file, const struct drm_mode_fb_cmd2 *mode_cmd);
++		struct drm_file *file, const struct drm_format_info *info,
++		const struct drm_mode_fb_cmd2 *mode_cmd);
+ int msm_framebuffer_set_cache_hint(struct drm_framebuffer *fb,
+ 		u32 flags, u32 rd_type, u32 wr_type);
+ int msm_framebuffer_get_cache_hint(struct drm_framebuffer *fb,
+diff --git a/qcom/opensource/display-drivers/msm/msm_fb.c b/qcom/opensource/display-drivers/msm/msm_fb.c
+index 218d591..1c2a5b3 100644
+--- a/qcom/opensource/display-drivers/msm/msm_fb.c
++++ b/qcom/opensource/display-drivers/msm/msm_fb.c
+@@ -145,10 +145,12 @@ const struct msm_format *msm_framebuffer_format(struct drm_framebuffer *fb)
+ }
+ 
+ struct drm_framebuffer *msm_framebuffer_create(struct drm_device *dev,
+-		struct drm_file *file, const struct drm_mode_fb_cmd2 *mode_cmd)
++		struct drm_file *file, const struct drm_format_info *info,
++		const struct drm_mode_fb_cmd2 *mode_cmd)
+ {
+-	const struct drm_format_info *info = drm_get_format_info(dev,
+-								mode_cmd);
++	if (!info)
++		info = drm_get_format_info(dev, mode_cmd->pixel_format,
++					   mode_cmd->modifier[0]);
+ 	struct drm_gem_object *bos[4] = {0};
+ 	struct drm_framebuffer *fb;
+ 	int ret, i, n = info->num_planes;
+@@ -269,7 +271,7 @@ struct drm_framebuffer *msm_framebuffer_init(struct drm_device *dev,
+ 	for (i = 0; i < num_planes; i++)
+ 		msm_fb->base.obj[i] = bos[i];
+ 
+-	drm_helper_mode_fill_fb_struct(dev, fb, mode_cmd);
++	drm_helper_mode_fill_fb_struct(dev, fb, info, mode_cmd);
+ 
+ 	ret = drm_framebuffer_init(dev, fb, &msm_framebuffer_funcs);
+ 	if (ret) {
+diff --git a/qcom/opensource/display-drivers/msm/msm_gem.c b/qcom/opensource/display-drivers/msm/msm_gem.c
+index 4a62a17..77d21e3 100644
+--- a/qcom/opensource/display-drivers/msm/msm_gem.c
++++ b/qcom/opensource/display-drivers/msm/msm_gem.c
+@@ -310,7 +310,7 @@ vm_fault_t msm_gem_fault(struct vm_fault *vmf)
+ 	VERB("Inserting %pK pfn %lx, pa %lx", (void *)vmf->address,
+ 			pfn, pfn << PAGE_SHIFT);
+ 
+-	ret = vmf_insert_mixed(vma, vmf->address, __pfn_to_pfn_t(pfn, PFN_DEV));
++	ret = vmf_insert_mixed(vma, vmf->address, pfn);
+ out_unlock:
+ 	mutex_unlock(&msm_obj->lock);
+ out:
+@@ -806,7 +806,7 @@ int msm_gem_madvise(struct drm_gem_object *obj, unsigned madv)
+ 
+ 	mutex_lock(&msm_obj->lock);
+ 
+-	WARN_ON(!mutex_is_locked(&obj->dev->struct_mutex));
++	WARN_ON(!mutex_is_locked(&((struct msm_drm_private *)obj->dev->dev_private)->struct_mutex));
+ 
+ 	if (msm_obj->madv != __MSM_MADV_PURGED)
+ 		msm_obj->madv = madv;
+@@ -1411,5 +1411,5 @@ exit:
+ }
+ 
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0))
+-MODULE_IMPORT_NS(DMA_BUF);
++MODULE_IMPORT_NS("DMA_BUF");
+ #endif
+diff --git a/qcom/opensource/display-drivers/msm/msm_gem_prime.c b/qcom/opensource/display-drivers/msm/msm_gem_prime.c
+index a883565..a5359f0 100644
+--- a/qcom/opensource/display-drivers/msm/msm_gem_prime.c
++++ b/qcom/opensource/display-drivers/msm/msm_gem_prime.c
+@@ -303,5 +303,5 @@ fail_put:
+ }
+ 
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0))
+-MODULE_IMPORT_NS(DMA_BUF);
++MODULE_IMPORT_NS("DMA_BUF");
+ #endif
+diff --git a/qcom/opensource/display-drivers/msm/msm_smmu.c b/qcom/opensource/display-drivers/msm/msm_smmu.c
+index b511016..837835e 100644
+--- a/qcom/opensource/display-drivers/msm/msm_smmu.c
++++ b/qcom/opensource/display-drivers/msm/msm_smmu.c
+@@ -586,7 +586,7 @@ static int msm_smmu_probe(struct platform_device *pdev)
+ 	return ret;
+ }
+ 
+-static int msm_smmu_remove(struct platform_device *pdev)
++static void msm_smmu_remove(struct platform_device *pdev)
+ {
+ 	struct msm_smmu_client *client;
+ 	struct msm_smmu_client *curr, *next;
+@@ -603,7 +603,7 @@ static int msm_smmu_remove(struct platform_device *pdev)
+ 	}
+ 	mutex_unlock(&smmu_list_lock);
+ 
+-	return 0;
++	return;
+ }
+ 
+ static struct platform_driver msm_smmu_driver = {
+@@ -635,5 +635,5 @@ void __exit msm_smmu_driver_cleanup(void)
+ MODULE_LICENSE("GPL v2");
+ MODULE_DESCRIPTION("MSM SMMU driver");
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0))
+-MODULE_IMPORT_NS(DMA_BUF);
++MODULE_IMPORT_NS("DMA_BUF");
+ #endif
+diff --git a/qcom/opensource/display-drivers/msm/sde/sde_connector.c b/qcom/opensource/display-drivers/msm/sde/sde_connector.c
+index d058d0c..682b3ab 100644
+--- a/qcom/opensource/display-drivers/msm/sde/sde_connector.c
++++ b/qcom/opensource/display-drivers/msm/sde/sde_connector.c
+@@ -2655,7 +2655,7 @@ static int sde_connector_get_modes(struct drm_connector *connector)
+ 
+ static enum drm_mode_status
+ sde_connector_mode_valid(struct drm_connector *connector,
+-		struct drm_display_mode *mode)
++		const struct drm_display_mode *mode)
+ {
+ 	struct sde_connector *c_conn;
+ 	struct msm_resource_caps_info avail_res;
+diff --git a/qcom/opensource/display-drivers/msm/sde/sde_core_irq.c b/qcom/opensource/display-drivers/msm/sde/sde_core_irq.c
+index cb17596..3bc3484 100644
+--- a/qcom/opensource/display-drivers/msm/sde/sde_core_irq.c
++++ b/qcom/opensource/display-drivers/msm/sde/sde_core_irq.c
+@@ -592,7 +592,7 @@ int sde_core_irq_domain_add(struct sde_kms *sde_kms)
+ 
+ 	dev = sde_kms->dev->dev;
+ 
+-	domain = irq_domain_add_linear(dev->of_node, 32,
++	domain = irq_domain_create_linear(of_fwnode_handle(dev->of_node), 32,
+ 			&sde_core_irqdomain_ops, sde_kms);
+ 	if (!domain) {
+ 		pr_err("failed to add irq_domain\n");
+diff --git a/qcom/opensource/display-drivers/msm/sde/sde_crtc.c b/qcom/opensource/display-drivers/msm/sde/sde_crtc.c
+index fb9656c..0fe1ce7 100644
+--- a/qcom/opensource/display-drivers/msm/sde/sde_crtc.c
++++ b/qcom/opensource/display-drivers/msm/sde/sde_crtc.c
+@@ -6135,7 +6135,7 @@ static int _sde_crtc_check_plane_layout(struct drm_crtc *crtc,
+ 	sde_crtc_get_resolution(crtc, crtc_state, mode, &crtc_width, &crtc_height);
+ 
+ 	drm_atomic_crtc_state_for_each_plane(plane, crtc_state) {
+-		plane_state = drm_atomic_get_existing_plane_state(
++		plane_state = drm_atomic_get_new_plane_state(
+ 				crtc_state->state, plane);
+ 		if (!plane_state)
+ 			continue;
+diff --git a/qcom/opensource/display-drivers/msm/sde/sde_encoder.c b/qcom/opensource/display-drivers/msm/sde/sde_encoder.c
+index ca62ce1..3858637 100644
+--- a/qcom/opensource/display-drivers/msm/sde/sde_encoder.c
++++ b/qcom/opensource/display-drivers/msm/sde/sde_encoder.c
+@@ -1689,7 +1689,7 @@ static int _sde_encoder_rsc_client_update_vsync_wait(
+ 			ret = sde_encoder_wait_for_event(drm_enc,
+ 					MSM_ENC_VBLANK);
+ 		else
+-			drm_wait_one_vblank(drm_enc->dev, pipe);
++			drm_crtc_wait_one_vblank(crtc);
+ 
+ 		if (ret) {
+ 			SDE_ERROR_ENC(sde_enc,
+diff --git a/qcom/opensource/display-drivers/msm/sde/sde_fence.c b/qcom/opensource/display-drivers/msm/sde/sde_fence.c
+index 63fd20d..dde43e1 100644
+--- a/qcom/opensource/display-drivers/msm/sde/sde_fence.c
++++ b/qcom/opensource/display-drivers/msm/sde/sde_fence.c
+@@ -363,7 +363,7 @@ int sde_fence_register_hw_fences_wait(struct sde_hw_ctl *hw_ctl, struct dma_fenc
+ 
+ 		seqno = data->hw_fence_array_seqno++;
+ 		temp_array = dma_fence_array_create(fence_list_index, fence_list,
+-				data->dma_context, seqno, 0);
++				data->dma_context, seqno);
+ 		if (!temp_array) {
+ 			SDE_ERROR("unable to create fence array, cant register for wait\n");
+ 			_cleanup_fences_refcount(fences, num_fences);
+@@ -705,16 +705,11 @@ void sde_sync_put(void *fence)
+ 
+ void sde_fence_dump(struct dma_fence *fence)
+ {
+-	char timeline_str[TIMELINE_VAL_LENGTH];
+-
+-	if (fence->ops->timeline_value_str)
+-		fence->ops->timeline_value_str(fence, timeline_str, TIMELINE_VAL_LENGTH);
+-
+ 	SDE_ERROR(
+-		"fence drv name:%s timeline name:%s seqno:0x%llx timeline:%s signaled:0x%x status:%d flags:0x%lx\n",
++		"fence drv name:%s timeline name:%s seqno:0x%llx signaled:0x%x status:%d flags:0x%lx\n",
+ 		fence->ops->get_driver_name(fence),
+ 		fence->ops->get_timeline_name(fence),
+-		fence->seqno, timeline_str,
++		fence->seqno,
+ 		fence->ops->signaled ?
+ 		fence->ops->signaled(fence) : 0xffffffff,
+ 		dma_fence_get_status(fence), fence->flags);
+@@ -882,8 +877,6 @@ static struct dma_fence_ops sde_fence_ops = {
+ 	.signaled = sde_fence_signaled,
+ 	.wait = dma_fence_default_wait,
+ 	.release = sde_fence_release,
+-	.fence_value_str = sde_fence_value_str,
+-	.timeline_value_str = sde_fence_timeline_value_str,
+ };
+ 
+ /**
+diff --git a/qcom/opensource/display-drivers/msm/sde/sde_hw_reg_dma_v1.c b/qcom/opensource/display-drivers/msm/sde/sde_hw_reg_dma_v1.c
+index 31e8b28..5d1dd35 100644
+--- a/qcom/opensource/display-drivers/msm/sde/sde_hw_reg_dma_v1.c
++++ b/qcom/opensource/display-drivers/msm/sde/sde_hw_reg_dma_v1.c
+@@ -1289,9 +1289,9 @@ free_aspace_cb:
+ 	msm_gem_address_space_unregister_cb(aspace,
+ 			sde_reg_dma_aspace_cb_locked, dma_buf);
+ free_gem:
+-	mutex_lock(&reg_dma->drm_dev->struct_mutex);
++	mutex_lock(&((struct msm_drm_private *)reg_dma->drm_dev->dev_private)->struct_mutex);
+ 	msm_gem_free_object(dma_buf->buf);
+-	mutex_unlock(&reg_dma->drm_dev->struct_mutex);
++	mutex_unlock(&((struct msm_drm_private *)reg_dma->drm_dev->dev_private)->struct_mutex);
+ fail:
+ 	kfree(dma_buf);
+ 	return ERR_PTR(rc);
+@@ -1308,9 +1308,9 @@ static int dealloc_reg_dma_v1(struct sde_reg_dma_buffer *dma_buf)
+ 		msm_gem_put_iova(dma_buf->buf, 0);
+ 		msm_gem_address_space_unregister_cb(dma_buf->aspace,
+ 				sde_reg_dma_aspace_cb_locked, dma_buf);
+-		mutex_lock(&reg_dma->drm_dev->struct_mutex);
++		mutex_lock(&((struct msm_drm_private *)reg_dma->drm_dev->dev_private)->struct_mutex);
+ 		msm_gem_free_object(dma_buf->buf);
+-		mutex_unlock(&reg_dma->drm_dev->struct_mutex);
++		mutex_unlock(&((struct msm_drm_private *)reg_dma->drm_dev->dev_private)->struct_mutex);
+ 	}
+ 
+ 	kfree(dma_buf);
+diff --git a/qcom/opensource/display-drivers/msm/sde/sde_trace.h b/qcom/opensource/display-drivers/msm/sde/sde_trace.h
+index 4b6e5f2..f4cd9e6 100644
+--- a/qcom/opensource/display-drivers/msm/sde/sde_trace.h
++++ b/qcom/opensource/display-drivers/msm/sde/sde_trace.h
+@@ -127,7 +127,7 @@ TRACE_EVENT(tracing_mark_write,
+ 	TP_fast_assign(
+ 			__entry->trace_type = trace_type;
+ 			__entry->pid = task ? task->tgid : 0;
+-			__assign_str(trace_name, name);
++			__assign_str(trace_name);
+ 			__entry->value = value;
+ 	),
+ 	TP_printk("%c|%d|%s|%d", __entry->trace_type,
+@@ -161,7 +161,7 @@ TRACE_EVENT(sde_evtlog,
+ 	),
+ 	TP_fast_assign(
+ 			__entry->pid = current->tgid;
+-			__assign_str(evtlog_tag, tag);
++			__assign_str(evtlog_tag);
+ 			__entry->tag_id = tag_id;
+ 			if (cnt > SDE_TRACE_EVTLOG_SIZE)
+ 				cnt = SDE_TRACE_EVTLOG_SIZE;
+diff --git a/qcom/opensource/display-drivers/msm/sde_io_util.c b/qcom/opensource/display-drivers/msm/sde_io_util.c
+index 36c05fc..972ee6b 100644
+--- a/qcom/opensource/display-drivers/msm/sde_io_util.c
++++ b/qcom/opensource/display-drivers/msm/sde_io_util.c
+@@ -175,8 +175,6 @@ int msm_dss_get_pmic_io_mem(struct platform_device *pdev,
+ 	struct list_head temp_head;
+ 	struct msm_io_mem_entry *io_mem;
+ 	struct resource *res = NULL;
+-	struct property *prop;
+-	const __be32 *cur;
+ 	int rc = 0;
+ 	u32 val;
+ 
+@@ -187,7 +185,7 @@ int msm_dss_get_pmic_io_mem(struct platform_device *pdev,
+ 		return -ENOMEM;
+ 
+ 	of_property_for_each_u32(pdev->dev.of_node, "qcom,pmic-arb-address",
+-			prop, cur, val) {
++			val) {
+ 		rc = spmi_pmic_arb_map_address(&pdev->dev, val, res);
+ 		if (rc < 0) {
+ 			DEV_ERR("%pS - failed to map pmic address, rc:%d\n",
+diff --git a/qcom/opensource/display-drivers/msm/sde_rsc.c b/qcom/opensource/display-drivers/msm/sde_rsc.c
+index 8f9d46d..84a4024 100644
+--- a/qcom/opensource/display-drivers/msm/sde_rsc.c
++++ b/qcom/opensource/display-drivers/msm/sde_rsc.c
+@@ -1848,12 +1848,12 @@ rsc_alloc_fail:
+ 	return ret;
+ }
+ 
+-static int sde_rsc_remove(struct platform_device *pdev)
++static void sde_rsc_remove(struct platform_device *pdev)
+ {
+ 	struct sde_rsc_priv *rsc = platform_get_drvdata(pdev);
+ 
+ 	sde_rsc_deinit(pdev, rsc);
+-	return 0;
++	return;
+ }
+ 
+ static int sde_rsc_rpmh_probe(struct platform_device *pdev)
+@@ -1874,14 +1874,14 @@ static int sde_rsc_rpmh_probe(struct platform_device *pdev)
+ 	return 0;
+ }
+ 
+-int sde_rsc_rpmh_remove(struct platform_device *pdev)
++void sde_rsc_rpmh_remove(struct platform_device *pdev)
+ {
+ 	int i;
+ 
+ 	for (i = 0; i < MAX_RSC_COUNT; i++)
+ 		rpmh_dev[i] = NULL;
+ 
+-	return 0;
++	return;
+ }
+ 
+ static const struct of_device_id dt_match[] = {
+diff --git a/qcom/opensource/display-drivers/rotator/sde_rotator_dev.c b/qcom/opensource/display-drivers/rotator/sde_rotator_dev.c
+index b2af5ff..5bc0b18 100644
+--- a/qcom/opensource/display-drivers/rotator/sde_rotator_dev.c
++++ b/qcom/opensource/display-drivers/rotator/sde_rotator_dev.c
+@@ -524,8 +524,6 @@ static const struct vb2_ops sde_rotator_vb2_q_ops = {
+ 	.buf_queue       = sde_rotator_buf_queue,
+ 	.start_streaming = sde_rotator_start_streaming,
+ 	.stop_streaming  = sde_rotator_stop_streaming,
+-	.wait_prepare	 = vb2_ops_wait_prepare,
+-	.wait_finish	 = vb2_ops_wait_finish,
+ 	.buf_finish      = sde_rotator_buf_finish,
+ };
+ 
+@@ -824,7 +822,7 @@ static int sde_rotator_queue_init(void *priv, struct vb2_queue *src_vq,
+ 	src_vq->buf_struct_size = sizeof(struct v4l2_m2m_buffer);
+ 	src_vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
+ 	src_vq->lock = &ctx->rot_dev->lock;
+-	src_vq->min_buffers_needed = 1;
++	src_vq->min_queued_buffers = 1;
+ 	src_vq->dev = ctx->rot_dev->dev;
+ 
+ 	ret = vb2_queue_init(src_vq);
+@@ -842,7 +840,7 @@ static int sde_rotator_queue_init(void *priv, struct vb2_queue *src_vq,
+ 	dst_vq->buf_struct_size = sizeof(struct v4l2_m2m_buffer);
+ 	dst_vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
+ 	dst_vq->lock = &ctx->rot_dev->lock;
+-	dst_vq->min_buffers_needed = 1;
++	dst_vq->min_queued_buffers = 1;
+ 	src_vq->dev = ctx->rot_dev->dev;
+ 
+ 	ret = vb2_queue_init(dst_vq);
+@@ -951,7 +949,7 @@ struct sde_rotator_ctx *sde_rotator_ctx_open(
+ 	if (ctx->file) {
+ 		v4l2_fh_init(&ctx->fh, video);
+ 		file->private_data = &ctx->fh;
+-		v4l2_fh_add(&ctx->fh);
++		v4l2_fh_add(&ctx->fh, file);
+ 
+ 		ctx->fh.m2m_ctx = v4l2_m2m_ctx_init(rot_dev->m2m_dev,
+ 			ctx, sde_rotator_queue_init);
+@@ -1062,7 +1060,7 @@ error_kobj_init:
+ 	}
+ error_m2m_init:
+ 	if (ctx->file) {
+-		v4l2_fh_del(&ctx->fh);
++		v4l2_fh_del(&ctx->fh, ctx->file);
+ 		v4l2_fh_exit(&ctx->fh);
+ 	}
+ 	mutex_unlock(&rot_dev->lock);
+@@ -1149,7 +1147,7 @@ static int sde_rotator_ctx_release(struct sde_rotator_ctx *ctx,
+ 		if (ctx->fh.m2m_ctx)
+ 			v4l2_m2m_ctx_release(ctx->fh.m2m_ctx);
+ 		if (ctx->fh.vdev) {
+-			v4l2_fh_del(&ctx->fh);
++			v4l2_fh_del(&ctx->fh, ctx->file);
+ 			v4l2_fh_exit(&ctx->fh);
+ 		}
+ 	}
+@@ -3539,7 +3537,7 @@ error_rotator_base_init:
+  * sde_rotator_remove - rotator device remove method.
+  * @pdev: Pointer rotator platform device.
+  */
+-static int sde_rotator_remove(struct platform_device *pdev)
++static void sde_rotator_remove(struct platform_device *pdev)
+ {
+ 	struct sde_rotator_device *rot_dev;
+ 	int i;
+@@ -3547,7 +3545,7 @@ static int sde_rotator_remove(struct platform_device *pdev)
+ 	rot_dev = platform_get_drvdata(pdev);
+ 	if (rot_dev == NULL) {
+ 		SDEDEV_ERR(&pdev->dev, "fail get rotator drvdata\n");
+-		return 0;
++		return;
+ 	}
+ 
+ 	for (i = MAX_ROT_OPEN_SESSION - 1; i >= 0; i--)
+@@ -3597,9 +3595,8 @@ static int sde_rotator_probe(struct platform_device *pdev)
+  * sde_rotator_remove - rotator device remove method.
+  * @pdev: Pointer rotator platform device.
+  */
+-static int sde_rotator_remove(struct platform_device *pdev)
++static void sde_rotator_remove(struct platform_device *pdev)
+ {
+-	return 0;
+ }
+ 
+ /* SDE Rotator platform driver definition */
+@@ -3624,5 +3621,5 @@ void sde_rotator_unregister(void)
+ }
+ 
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0))
+-MODULE_IMPORT_NS(DMA_BUF);
++MODULE_IMPORT_NS("DMA_BUF");
+ #endif
+diff --git a/qcom/opensource/display-drivers/rotator/sde_rotator_r3.c b/qcom/opensource/display-drivers/rotator/sde_rotator_r3.c
+index a534a28..d86f1e1 100644
+--- a/qcom/opensource/display-drivers/rotator/sde_rotator_r3.c
++++ b/qcom/opensource/display-drivers/rotator/sde_rotator_r3.c
+@@ -4305,5 +4305,5 @@ error_parse_dt:
+ }
+ 
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0))
+-MODULE_IMPORT_NS(DMA_BUF);
++MODULE_IMPORT_NS("DMA_BUF");
+ #endif
+diff --git a/qcom/opensource/display-drivers/rotator/sde_rotator_smmu.c b/qcom/opensource/display-drivers/rotator/sde_rotator_smmu.c
+index f8090d5..e5bacb9 100644
+--- a/qcom/opensource/display-drivers/rotator/sde_rotator_smmu.c
++++ b/qcom/opensource/display-drivers/rotator/sde_rotator_smmu.c
+@@ -640,7 +640,7 @@ release_vreg:
+ 	return rc;
+ }
+ 
+-int sde_smmu_remove(struct platform_device *pdev)
++void sde_smmu_remove(struct platform_device *pdev)
+ {
+ 	int i;
+ 	struct sde_smmu_client *sde_smmu;
+@@ -662,7 +662,7 @@ int sde_smmu_remove(struct platform_device *pdev)
+ 		sde_smmu->mp.vreg_config = NULL;
+ 		sde_smmu->mp.num_vreg = 0;
+ 	}
+-	return 0;
++	return;
+ }
+ 
+ static struct platform_driver sde_smmu_driver = {
+@@ -686,5 +686,5 @@ void sde_rotator_smmu_driver_unregister(void)
+ }
+ 
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0))
+-MODULE_IMPORT_NS(DMA_BUF);
++MODULE_IMPORT_NS("DMA_BUF");
+ #endif
+diff --git a/qcom/opensource/display-drivers/rotator/sde_rotator_sync.c b/qcom/opensource/display-drivers/rotator/sde_rotator_sync.c
+index 30f7b5b..9ced619 100644
+--- a/qcom/opensource/display-drivers/rotator/sde_rotator_sync.c
++++ b/qcom/opensource/display-drivers/rotator/sde_rotator_sync.c
+@@ -67,7 +67,7 @@ static struct sde_rot_fence *to_sde_rot_fence(struct dma_fence *fence)
+  */
+ static struct sde_rot_timeline *to_sde_rot_timeline(struct dma_fence *fence)
+ {
+-	return container_of(fence->lock, struct sde_rot_timeline, lock);
++	return container_of(dma_fence_spinlock(fence), struct sde_rot_timeline, lock);
+ }
+ 
+ /*
+@@ -143,10 +143,10 @@ static void sde_rot_fence_release(struct dma_fence *fence)
+ 	struct sde_rot_fence *f = to_sde_rot_fence(fence);
+ 	unsigned long flags;
+ 
+-	spin_lock_irqsave(fence->lock, flags);
++	spin_lock_irqsave(dma_fence_spinlock(fence), flags);
+ 	if (!list_empty(&f->fence_list))
+ 		list_del(&f->fence_list);
+-	spin_unlock_irqrestore(fence->lock, flags);
++	spin_unlock_irqrestore(dma_fence_spinlock(fence), flags);
+ 	sde_rotator_put_timeline(to_sde_rot_timeline(fence));
+ 	kfree(f);
+ }
+@@ -172,8 +172,6 @@ static struct dma_fence_ops sde_rot_fence_ops = {
+ 	.signaled = sde_rot_fence_signaled,
+ 	.wait = dma_fence_default_wait,
+ 	.release = sde_rot_fence_release,
+-	.fence_value_str = sde_rot_fence_value_str,
+-	.timeline_value_str = sde_rot_fence_timeline_value_str,
+ };
+ 
+ /*
+diff --git a/qcom/opensource/display-drivers/rotator/sde_rotator_trace.h b/qcom/opensource/display-drivers/rotator/sde_rotator_trace.h
+index 307cee8..7431369 100644
+--- a/qcom/opensource/display-drivers/rotator/sde_rotator_trace.h
++++ b/qcom/opensource/display-drivers/rotator/sde_rotator_trace.h
+@@ -226,7 +226,7 @@ TRACE_EVENT(rot_mark_write,
+ 	),
+ 	TP_fast_assign(
+ 			__entry->pid = pid;
+-			__assign_str(trace_name, name);
++			__assign_str(trace_name);
+ 			__entry->trace_begin = trace_begin;
+ 	),
+ 	TP_printk("%s|%d|%s", __entry->trace_begin ? "B" : "E",
+@@ -243,7 +243,7 @@ TRACE_EVENT(rot_trace_counter,
+ 	),
+ 	TP_fast_assign(
+ 			__entry->pid = current->tgid;
+-			__assign_str(counter_name, name);
++			__assign_str(counter_name);
+ 			__entry->value = value;
+ 	),
+ 	TP_printk("%d|%s|%lld", __entry->pid,
+@@ -276,7 +276,7 @@ TRACE_EVENT(sde_rot_evtlog,
+ 	),
+ 	TP_fast_assign(
+ 			__entry->pid = current->tgid;
+-			__assign_str(evtlog_tag, tag);
++			__assign_str(evtlog_tag);
+ 			__entry->tag_id = tag_id;
+ 			if (cnt > SDE_ROT_TRACE_EVTLOG_SIZE)
+ 				cnt = SDE_ROT_TRACE_EVTLOG_SIZE;
+diff --git a/qcom/opensource/display-drivers/rotator/sde_rotator_util.c b/qcom/opensource/display-drivers/rotator/sde_rotator_util.c
+index 3fc096e..29d9f7b 100644
+--- a/qcom/opensource/display-drivers/rotator/sde_rotator_util.c
++++ b/qcom/opensource/display-drivers/rotator/sde_rotator_util.c
+@@ -1231,5 +1231,5 @@ struct dma_buf *sde_rot_get_dmabuf(struct sde_mdp_img_data *data)
+ }
+ 
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0))
+-MODULE_IMPORT_NS(DMA_BUF);
++MODULE_IMPORT_NS("DMA_BUF");
+ #endif
