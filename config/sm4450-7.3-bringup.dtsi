@@ -80,10 +80,16 @@
 };
 
 &dwc3_0 {
-	/* Temporary bring-up workaround: strip SMMU bindings (same as ufshc_mem). */
+	/*
+	 * Temporary bring-up workaround: strip SMMU bindings (same as ufshc_mem).
+	 * Also strip dma-coherent while iommus is removed: without apps_smmu
+	 * setting coherency attributes, dma-coherent stalls EP0/DMA at
+	 * USB_STATE_DEFAULT (RXFIFOEMPTY=0). Verified live on hardware (ci-108).
+	 */
 	/delete-property/ iommus;
 	/delete-property/ qcom,iommu-dma;
 	/delete-property/ memory-region;
+	/delete-property/ dma-coherent;
 
 	phys = <&usb2_phy0>;
 	phy-names = "usb2-phy";
