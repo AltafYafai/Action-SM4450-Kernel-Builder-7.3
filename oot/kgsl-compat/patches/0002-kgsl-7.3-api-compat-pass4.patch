@@ -1,0 +1,187 @@
+diff --git a/qcom/opensource/graphics-kernel/adreno.c b/qcom/opensource/graphics-kernel/adreno.c
+index 26f2a97..dc54105 100644
+--- a/qcom/opensource/graphics-kernel/adreno.c
++++ b/qcom/opensource/graphics-kernel/adreno.c
+@@ -4056,5 +4056,5 @@ MODULE_DESCRIPTION("3D Graphics driver");
+ MODULE_LICENSE("GPL v2");
+ MODULE_SOFTDEP("pre: arm_smmu nvmem_qfprom socinfo governor_msm_adreno_tz governor_gpubw_mon");
+ #if (KERNEL_VERSION(5, 18, 0) <= LINUX_VERSION_CODE)
+-MODULE_IMPORT_NS(DMA_BUF);
++MODULE_IMPORT_NS("DMA_BUF");
+ #endif
+diff --git a/qcom/opensource/graphics-kernel/kgsl.c b/qcom/opensource/graphics-kernel/kgsl.c
+index 4a2603a..0265491 100644
+--- a/qcom/opensource/graphics-kernel/kgsl.c
++++ b/qcom/opensource/graphics-kernel/kgsl.c
+@@ -21,6 +21,7 @@
+ #include <linux/of.h>
+ #include <linux/of_fdt.h>
+ #include <linux/pm_runtime.h>
++#include <linux/sched/mm.h>
+ #include <linux/security.h>
+ #include <linux/sort.h>
+ #include <linux/string_helpers.h>
+@@ -4758,7 +4759,7 @@ static unsigned long set_svm_area(struct file *file,
+ 	 * Do additoinal constraints checking on the address. Passing MAP_FIXED
+ 	 * ensures that the address we want gets checked
+ 	 */
+-	ret = current->mm->get_unmapped_area(file, addr, len, 0,
++	ret = mm_get_unmapped_area(file, addr, len, 0,
+ 		flags & MAP_FIXED);
+ 
+ 	/* If it passes, attempt to set the region in the SVM */
+@@ -4859,7 +4860,7 @@ kgsl_get_unmapped_area(struct file *file, unsigned long addr,
+ 	}
+ 
+ 	if (!kgsl_memdesc_use_cpu_map(&entry->memdesc)) {
+-		val = current->mm->get_unmapped_area(file, addr, len, 0, flags);
++		val = mm_get_unmapped_area(file, addr, len, 0, flags);
+ 		if (IS_ERR_VALUE(val))
+ 			dev_err_ratelimited(device->dev,
+ 					       "get_unmapped_area: pid %d addr %lx pgoff %lx len %ld failed error %d\n",
+diff --git a/qcom/opensource/graphics-kernel/kgsl_gmu_core.c b/qcom/opensource/graphics-kernel/kgsl_gmu_core.c
+index fb73080..9497a09 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_gmu_core.c
++++ b/qcom/opensource/graphics-kernel/kgsl_gmu_core.c
+@@ -6,6 +6,7 @@
+ 
+ #include <linux/iopoll.h>
+ #include <linux/of.h>
++#include <linux/remoteproc.h>
+ #include <linux/io.h>
+ #include <linux/iopoll.h>
+ 
+@@ -240,10 +241,12 @@ int gmu_core_iommu_init(struct kgsl_device *device)
+ 	struct device *gmu_pdev_dev = GMU_PDEV_DEV(device);
+ 	int ret;
+ 
+-	device->gmu_core.domain = iommu_domain_alloc(&platform_bus_type);
+-	if (!device->gmu_core.domain) {
+-		dev_err(gmu_pdev_dev, "Unable to allocate GMU IOMMU domain\n");
+-		return -ENODEV;
++	device->gmu_core.domain = iommu_paging_domain_alloc(gmu_pdev_dev);
++	if (IS_ERR_OR_NULL(device->gmu_core.domain)) {
++		ret = device->gmu_core.domain ? PTR_ERR(device->gmu_core.domain) : -ENODEV;
++		device->gmu_core.domain = NULL;
++		dev_err(gmu_pdev_dev, "Unable to allocate GMU IOMMU domain: %d\n", ret);
++		return ret;
+ 	}
+ 
+ 	/*
+@@ -493,7 +496,7 @@ int gmu_core_soccp_vote(struct device *dev, unsigned long *gmu_flags, struct rpr
+ 	if (!(test_bit(GMU_PRIV_SOCCP_VOTE_ON, gmu_flags) ^ pwr_on))
+ 		return 0;
+ 
+-	ret = rproc_set_state(soccp_rproc, pwr_on);
++	ret = pwr_on ? rproc_boot(soccp_rproc) : rproc_shutdown(soccp_rproc);
+ 	if (!ret) {
+ 		change_bit(GMU_PRIV_SOCCP_VOTE_ON, gmu_flags);
+ 		return 0;
+diff --git a/qcom/opensource/graphics-kernel/kgsl_pwrctrl.c b/qcom/opensource/graphics-kernel/kgsl_pwrctrl.c
+index e78617b..b234639 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_pwrctrl.c
++++ b/qcom/opensource/graphics-kernel/kgsl_pwrctrl.c
+@@ -1867,7 +1867,7 @@ static int register_thermal_cooling_device(struct kgsl_device *device, struct de
+ 	if (ret)
+ 		goto err;
+ 
+-	pwr->cooling_dev = thermal_of_cooling_device_register(np, name, device,
++	pwr->cooling_dev = thermal_of_cooling_device_register(np, 0, name, device,
+ 			&kgsl_cooling_ops);
+ 	if (IS_ERR(pwr->cooling_dev)) {
+ 		dev_pm_qos_remove_request(&pwr->pmqos_max_freq);
+diff --git a/qcom/opensource/graphics-kernel/kgsl_sharedmem.c b/qcom/opensource/graphics-kernel/kgsl_sharedmem.c
+index 2e76e90..230e505 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_sharedmem.c
++++ b/qcom/opensource/graphics-kernel/kgsl_sharedmem.c
+@@ -1091,10 +1091,10 @@ static int kgsl_shmem_alloc_pages(struct kgsl_memdesc *memdesc)
+ 	return count;
+ }
+ 
+-static void kgsl_shmem_fill_page(void *ptr,
++static void __maybe_unused kgsl_shmem_fill_page(void *ptr,
+ 	struct shmem_inode_info *inode, struct folio **folio)
+ {
+-	struct kgsl_memdesc *memdesc = (struct kgsl_memdesc *)inode->android_vendor_data1;
++	struct kgsl_memdesc *memdesc = NULL;
+ 
+ 	if (IS_ERR_OR_NULL(memdesc))
+ 		return;
+@@ -1118,7 +1118,7 @@ static void kgsl_shmem_fill_page(void *ptr,
+ 
+ void kgsl_register_shmem_callback(void)
+ {
+-	register_trace_android_rvh_shmem_get_folio(kgsl_shmem_fill_page, NULL);
++	/* 7.3.5 has no android_rvh_shmem_get_folio vendor hook; shmem allocates 4K pages directly */
+ }
+ 
+ static int kgsl_alloc_secure(int *page_size, struct page **pages,
+@@ -1208,7 +1208,7 @@ static int kgsl_memdesc_file_setup(struct kgsl_memdesc *memdesc)
+ 		return 0;
+ 
+ 	memdesc->shmem_filp = shmem_file_setup("kgsl-3d0", memdesc->size,
+-			VM_NORESERVE);
++			mk_vma_flags(VMA_NORESERVE_BIT));
+ 	if (IS_ERR(memdesc->shmem_filp)) {
+ 		ret = PTR_ERR(memdesc->shmem_filp);
+ 		memdesc->shmem_filp = NULL;
+@@ -1216,7 +1216,6 @@ static int kgsl_memdesc_file_setup(struct kgsl_memdesc *memdesc)
+ 	}
+ 
+ 	INIT_LIST_HEAD(&memdesc->shmem_page_list);
+-	SHMEM_I(memdesc->shmem_filp->f_mapping->host)->android_vendor_data1 = (u64)memdesc;
+ 	mapping_set_unevictable(memdesc->shmem_filp->f_mapping);
+ 
+ 	return 0;
+@@ -1278,7 +1277,6 @@ static void _kgsl_free_pages(struct kgsl_memdesc *memdesc)
+ 	WARN(!list_empty(&memdesc->shmem_page_list),
+ 	     "KGSL shmem page list is not empty\n");
+ 
+-	SHMEM_I(memdesc->shmem_filp->f_mapping->host)->android_vendor_data1 = 0;
+ 	fput(memdesc->shmem_filp);
+ }
+ #else
+diff --git a/qcom/opensource/graphics-kernel/kgsl_snapshot.c b/qcom/opensource/graphics-kernel/kgsl_snapshot.c
+index 6828c2e..4453cff 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_snapshot.c
++++ b/qcom/opensource/graphics-kernel/kgsl_snapshot.c
+@@ -801,7 +801,7 @@ static int snapshot_release(struct kgsl_device *device,
+ 
+ /* Dump the sysfs binary data to the user */
+ static ssize_t snapshot_show(struct file *filep, struct kobject *kobj,
+-	struct bin_attribute *attr, char *buf, loff_t off,
++	const struct bin_attribute *attr, char *buf, loff_t off,
+ 	size_t count)
+ {
+ 	struct kgsl_device *device = kobj_to_device(kobj);
+diff --git a/qcom/opensource/graphics-kernel/kgsl_timeline.c b/qcom/opensource/graphics-kernel/kgsl_timeline.c
+index 55c4e83..d3fbab1 100644
+--- a/qcom/opensource/graphics-kernel/kgsl_timeline.c
++++ b/qcom/opensource/graphics-kernel/kgsl_timeline.c
+@@ -197,8 +197,7 @@ static bool timeline_fence_signaled(struct dma_fence *fence)
+ {
+ 	struct kgsl_timeline_fence *f = to_timeline_fence(fence);
+ 
+-	return !__dma_fence_is_later(fence->seqno, f->timeline->value,
+-		fence->ops);
++	return !__dma_fence_is_later(fence, fence->seqno, f->timeline->value);
+ }
+ 
+ static bool timeline_fence_enable_signaling(struct dma_fence *fence)
+@@ -229,7 +228,6 @@ static const struct dma_fence_ops timeline_fence_ops = {
+ 	.signaled = timeline_fence_signaled,
+ 	.release = timeline_fence_release,
+ 	.enable_signaling = timeline_fence_enable_signaling,
+-	.use_64bit_seqno = true,
+ };
+ 
+ static void kgsl_timeline_add_fence(struct kgsl_timeline *timeline,
+@@ -329,7 +327,7 @@ struct dma_fence *kgsl_timeline_fence_alloc(struct kgsl_timeline *timeline,
+ 		return ERR_PTR(-ENOENT);
+ 	}
+ 
+-	dma_fence_init(&fence->base, &timeline_fence_ops,
++	dma_fence_init64(&fence->base, &timeline_fence_ops,
+ 		&timeline->lock, timeline->context, seqno);
+ 
+ 	INIT_LIST_HEAD(&fence->node);
