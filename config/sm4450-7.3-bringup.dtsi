@@ -117,3 +117,17 @@
 &apps_smmu {
 	compatible = "qcom,smmu-500", "arm,mmu-500";
 };
+
+/*
+ * Match Linux 7.3 drivers/clk/qcom/dispcc-sm4450.c parent index order:
+ *   0=bi_tcxo, 1=bi_tcxo_ao, 2=GCC_DISP_AHB_CLK, 3=sleep_clk.
+ * (Indices 4 & 5, dsi0_phy_pll_out_byteclk/dsiclk, are appended in the
+ * sky display overlay where mdss_dsi_phy0 is defined.)
+ */
+&dispcc {
+	clocks = <&rpmhcc RPMH_CXO_CLK>,
+		 <&rpmhcc RPMH_CXO_CLK_A>,
+		 <&gcc GCC_DISP_AHB_CLK>,
+		 <&sleep_clk>;
+	clock-names = "bi_tcxo", "bi_tcxo_ao", "iface", "sleep_clk";
+};
