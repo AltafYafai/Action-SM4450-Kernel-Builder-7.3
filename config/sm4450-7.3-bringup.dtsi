@@ -10,9 +10,18 @@
  * reject the DTB and kick straight to fastboot.
  */
 
+/* Pin ramoops to a fixed physical window so logs survive warm resets and Power+VolUp. */
+&ramoops_mem {
+	/delete-property/ alloc-ranges;
+	/delete-property/ size;
+	reg = <0x0 0x97700000 0x0 0x200000>;
+	no-map;
+};
+
 &soc {
 	qcom_ramoops {
 		compatible = "ramoops";
+		ecc-size = <16>;
 	};
 };
 
