@@ -365,7 +365,7 @@ for base in ravelin-sky-base.dts ravelin-sky-4gb-base.dts; do
       echo '#include "sm4450-7.3-bringup.dtsi"'
     fi
   } > "${WORKDIR}/out/${base}.src"
-  cpp -nostdinc -I"${WORKDIR}/kernel/include" -I"${WORKDIR}/devicetrees/qcom" -I"${WORKDIR}/devicetrees" -I"${BUILDER_DIR}/config" -undef -x assembler-with-cpp \
+  cpp -nostdinc -I"${WORKDIR}/kernel/include" -I"${BUILDER_DIR}/config" -I"${WORKDIR}/devicetrees/qcom" -I"${WORKDIR}/devicetrees" -undef -x assembler-with-cpp \
     "${WORKDIR}/out/${base}.src" "${WORKDIR}/out/${base}.pre"
   dtc -@ -I dts -O dtb "${DTC_FLAGS[@]}" -o "${DIST_DIR}/dtbs/${base%.dts}.dtb" "${WORKDIR}/out/${base}.pre"
 done
