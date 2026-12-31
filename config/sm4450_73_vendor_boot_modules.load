@@ -7,6 +7,7 @@ pinctrl-parrot.ko
 pinctrl-ravelin.ko
 cmd-db.ko
 qcom_rpmh.ko
+rpmhpd.ko
 clk-rpmh.ko
 qcom-ipcc.ko
 qcom_hwspinlock.ko
