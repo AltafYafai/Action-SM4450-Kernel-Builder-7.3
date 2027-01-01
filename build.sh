@@ -302,6 +302,9 @@ case "${BUILD_TARGET}" in
     [ -d "${A}" ] || clone_repo "${MODULES_REPO_SLUG}" "${MODULES_BRANCH}" "${WORKDIR}/modules"
     make "${MAKE_ARGS[@]}" -j"${JOBS}" -k -C "${WORKDIR}/kernel" M="${A}" AUDIO_ROOT="${A}" MODNAME=audio_dlkm \
       CONFIG_SND_SOC_AUTO=n KBUILD_MODPOST_WARN=1 modules > "${DIST_DIR}/audio.log" 2>&1 || true
+    V="${WORKDIR}/modules/qcom/opensource/video-driver"
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" -k -C "${WORKDIR}/kernel" M="${V}" VIDEO_ROOT="${V}" CONFIG_ARCH_PARROT=n CONFIG_ARCH_RAVELIN=y \
+      KBUILD_MODPOST_WARN=1 modules >> "${DIST_DIR}/audio.log" 2>&1 || true
     grep -cE "error:" "${DIST_DIR}/audio.log" || true
     grep -hE "(error|fatal error):|\*\*\*" "${DIST_DIR}/audio.log" | sed "s#${WORKDIR}/##g" | sort | uniq -c | sort -rn | head -250
     ;;
