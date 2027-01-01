@@ -286,3 +286,10 @@
 	/delete-property/ pinctrl-3;
 	status = "ok";
 };
+
+/* audio */
+#include "audio/waipio-audio.dtsi"
+#include "audio/ravelin-audio-xiaomi-sky-common.dtsi"
+
+/* video codecs */
+#include "video/ravelin-vidc.dtsi"
