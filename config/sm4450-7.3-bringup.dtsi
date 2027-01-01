@@ -207,12 +207,3 @@
 		 <&sleep_clk>;
 	clock-names = "bi_tcxo", "bi_tcxo_ao", "iface", "sleep_clk";
 };
-
-/* lpi cx/mx are downstream arc regulators in the stock dts, use rpmhpd for them */
-&adsp_pas {
-	/delete-property/ cx-supply;
-	/delete-property/ mx-supply;
-	power-domains = <&rpmhpd RPMHPD_LCX>,
-			<&rpmhpd RPMHPD_LMX>;
-	power-domain-names = "lcx", "lmx";
-};

@@ -53,8 +53,6 @@ pinctrl-spmi-gpio.ko
 qcom-rpmh-regulator.ko
 qcom-gdsc-regulator.ko
 qcom-pon.ko
-nvmem_qcom-spmi-sdam.ko
-qcom-reboot-reason.ko
 pm8941-pwrkey.ko
 rtc-pm8xxx.ko
 qcom-wdt.ko

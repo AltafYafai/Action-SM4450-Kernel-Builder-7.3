@@ -13,7 +13,7 @@ cp "${W}/vr/lib/modules/modules.load" "${W}/vr/lib/modules/modules.load.recovery
 chmod 755 "${W}/vr"
 (cd "${W}/vr" && { echo .; find lib | LC_ALL=C sort; find system | LC_ALL=C sort; } |
   cpio -o -H newc -R 0:0 --quiet | lz4 -l -12 -c > "${W}/vendor_ramdisk00")
-CMD="bootconfig printk.devkmsg=on fw_devlink=permissive panic=10 bringup_usb_diag qcom_apps_smmu_mode=10 initcall_blacklist=simpledrm_platform_driver_init deferred_probe_timeout=60 log_buf_len=4M"
+CMD="bootconfig printk.devkmsg=on fw_devlink=permissive panic=10 bringup_usb_diag qcom_apps_smmu_mode=10 initcall_blacklist=simpledrm_platform_driver_init deferred_probe_timeout=60"
 python3 "${TOOLS}/mkbootimg/mkbootimg.py" --header_version 4 --pagesize 0x1000 --base 0 \
   --kernel_offset 0x8000 --ramdisk_offset 0x1000000 --tags_offset 0x100 --dtb_offset 0x1f00000 \
   --vendor_cmdline "${CMD}" --dtb "${DIST}/dtb" --vendor_bootconfig "${HERE}/config/sky_bootconfig" \
@@ -23,7 +23,7 @@ cp "${DIST}/dtbo.img" "${OUT}/dtbo.img"
 
 # vendor_dlkm
 DL="${W}/dl/lib/modules"
-EXTRA=(qfprom-sys qcom_adsp_boot)
+EXTRA=(qfprom-sys)
 OOT=(hardware_info xiaomi_touch_notifier xiaomi_usb_touch_notifier xiaomi_headset_touch_notifier xiaomi_panel_notifier
   sync_fence ocp2131_bias ktd3136_bl xiaomi_touch msm_kgsl msm_drm nvt_36672c fts_8720)
 cp "${DIST}"/in_tree_modules/*.ko "${DIST}"/oot_display/*.ko "${DIST}/msm_kgsl.ko" "${DL}/"
@@ -48,7 +48,7 @@ mkfs.erofs -zlz4hc --all-root --file-contexts="${W}/fc" "${OUT}/vendor_dlkm.img"
 fsck.erofs "${OUT}/vendor_dlkm.img"
 while read -r k; do [ -f "${DL}/${k}" ] || { echo "ERROR: missing ${k}" >&2; exit 1; }; done < "${DL}/modules.load"
 find "${DL}" "${W}/vr" -name '*.ko' -print0 | xargs -0 modinfo -F vermagic | sort | uniq -c
-for m in socinfo nvmem_qcom-spmi-sdam qcom-reboot-reason qcom_q6v5_pas; do
+for m in socinfo; do
   grep -qx "${m}.ko" "${W}/vr/lib/modules/modules.load" || { echo "ERROR: ${m} is not in vendor_boot" >&2; exit 1; }
 done
 cp "${DIST}/Image" "${OUT}/Image"
