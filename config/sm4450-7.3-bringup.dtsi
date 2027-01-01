@@ -270,3 +270,6 @@
 		vdd-3.3-ch0-supply = <&L7E>;
 	};
 };
+
+/* fastrpc, used by sensors and audio on the adsp */
+#include "dsp/ravelin/ravelin-dsp.dtsi"

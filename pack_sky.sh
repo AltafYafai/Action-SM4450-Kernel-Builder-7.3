@@ -35,6 +35,7 @@ EXTRA=(qfprom-sys qcom_adsp_boot qti_pmic_glink qti_battery_charger
 OOT=(hardware_info xiaomi_touch_notifier xiaomi_usb_touch_notifier xiaomi_headset_touch_notifier xiaomi_panel_notifier
   sync_fence ocp2131_bias ktd3136_bl xiaomi_touch msm_kgsl msm_drm nvt_36672c fts_8720)
 cp "${DIST}"/in_tree_modules/*.ko "${DIST}"/oot_display/*.ko "${DIST}/msm_kgsl.ko" "${DL}/"
+cp "${WORK}"/extra_oot/*.ko "${DL}/"
 for m in "${EXTRA[@]}"; do
   ko="$(find "${MOD_DIR}" -name "${m}.ko" | head -n 1)"
   [ -n "${ko}" ] || { echo "ERROR: ${m}.ko was not built" >&2; exit 1; }
@@ -49,7 +50,7 @@ depmod -b "${W}/dep" 0.0
 sed -E 's#(^| )([^ :/]+\.ko)#\1/vendor_dlkm/lib/modules/\2#g' "${W}/dep/lib/modules/0.0/modules.dep" > "${DL}/modules.dep"
 cp "${W}"/dep/lib/modules/0.0/modules.{alias,softdep} "${DL}/"
 cp "${HERE}/config/modules.blocklist" "${DL}/"
-{ cat "${DIST}/in_tree_modules/modules.load"; printf '%s.ko\n' "${EXTRA[@]}" "${OOT[@]}"; } > "${DL}/modules.load"
+{ cat "${DIST}/in_tree_modules/modules.load"; printf '%s.ko\n' "${EXTRA[@]}" "${OOT[@]}"; (cd "${WORK}/extra_oot" && ls -- *.ko); } > "${DL}/modules.load"
 # bring-up only: usb adb without the gadget hal, audio hal without a sound card
 printf 'vendor.usb.use_gadget_hal=0\npersist.sys.usb.config=adb\nvendor.audio.hal.stubmode=1\n' > "${W}/dl/etc/build.prop"
 find "${W}/dl" -type d -exec chmod 755 {} +; find "${W}/dl" -type f -exec chmod 644 {} +

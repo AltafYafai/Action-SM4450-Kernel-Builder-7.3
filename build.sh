@@ -15,7 +15,7 @@ KERNEL_BRANCH="${KERNEL_BRANCH:-sky-qpr2-dev}"
 DTS_REPO_SLUG="${DTS_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450-devicetrees_7.3}"
 DTS_BRANCH="${DTS_BRANCH:-bringup/android18-7.3}"
 MODULES_REPO_SLUG="${MODULES_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3}"
-MODULES_BRANCH="${MODULES_BRANCH:-sky-qpr2-fixes}"
+MODULES_BRANCH="${MODULES_BRANCH:-sky-qpr2-dev}"
 LTO_MODE="${LTO_MODE:-none}"            # none | thin | full
 BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only | bootimg | oot_kgsl | oot_display | phase61
 CLANG_TAG="${CLANG_TAG:-clang-r596125}"
@@ -588,6 +588,13 @@ for e in entries:
     fi
     log "Exported in-tree modules for vendor_dlkm repack: $(find "${DIST_DIR}/in_tree_modules" -name '*.ko' | wc -l)"
   fi
+
+  log "=== Building dsp-kernel (frpc-adsprpc.ko) ==="
+  DSP_DIR="${WORKDIR}/modules/qcom/opensource/dsp-kernel"
+  make "${MAKE_ARGS[@]}" -j"${JOBS}" -C "${WORKDIR}/kernel" M="${DSP_DIR}" DSP_ROOT="${DSP_DIR}" modules
+  mkdir -p "${WORKDIR}/extra_oot"
+  cp "${DSP_DIR}/frpc-adsprpc.ko" "${WORKDIR}/extra_oot/"
+  llvm-strip --strip-debug "${WORKDIR}"/extra_oot/*.ko
 
   # test builds only: back to fastboot when the kernel crashes or hangs
   rm -rf "${WORKDIR}/guard"; cp -a "${BUILDER_DIR}/guard" "${WORKDIR}/guard"
