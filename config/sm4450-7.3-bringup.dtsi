@@ -273,3 +273,16 @@
 
 /* fastrpc, used by sensors and audio on the adsp */
 #include "dsp/ravelin/ravelin-dsp.dtsi"
+
+/* bluetooth uart, /dev/ttyHS0 */
+&qupv3_se2_4uart {
+	compatible = "qcom,geni-uart";
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&qupv3_se2_cts>, <&qupv3_se2_rts>,
+		    <&qupv3_se2_tx>, <&qupv3_se2_rx>;
+	pinctrl-1 = <&qupv3_se2_cts>, <&qupv3_se2_rts>,
+		    <&qupv3_se2_tx>, <&qupv3_se2_default_rx>;
+	/delete-property/ pinctrl-2;
+	/delete-property/ pinctrl-3;
+	status = "ok";
+};

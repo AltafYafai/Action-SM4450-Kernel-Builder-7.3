@@ -594,6 +594,11 @@ for e in entries:
   make "${MAKE_ARGS[@]}" -j"${JOBS}" -C "${WORKDIR}/kernel" M="${DSP_DIR}" DSP_ROOT="${DSP_DIR}" modules
   mkdir -p "${WORKDIR}/extra_oot"
   cp "${DSP_DIR}/frpc-adsprpc.ko" "${WORKDIR}/extra_oot/"
+
+  log "=== Building bt-kernel (btpower.ko) ==="
+  BT_DIR="${WORKDIR}/modules/qcom/opensource/bt-kernel"
+  make "${MAKE_ARGS[@]}" -j"${JOBS}" -C "${WORKDIR}/kernel" M="${BT_DIR}/pwr" BT_ROOT="${BT_DIR}" CONFIG_MSM_BT_POWER=m modules
+  cp "${BT_DIR}/pwr/btpower.ko" "${WORKDIR}/extra_oot/"
   llvm-strip --strip-debug "${WORKDIR}"/extra_oot/*.ko
 
   # test builds only: back to fastboot when the kernel crashes or hangs
