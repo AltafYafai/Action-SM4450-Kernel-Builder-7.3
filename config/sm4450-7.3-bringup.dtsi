@@ -216,3 +216,20 @@
 			<&rpmhpd RPMHPD_LMX>;
 	power-domain-names = "lcx", "lmx";
 };
+
+/* same for the modem and the wifi processor */
+&modem_pas {
+	/delete-property/ cx-supply;
+	/delete-property/ mx-supply;
+	power-domains = <&rpmhpd RPMHPD_CX>,
+			<&rpmhpd RPMHPD_MSS>;
+	power-domain-names = "cx", "mss";
+};
+
+&wpss_pas {
+	/delete-property/ cx-supply;
+	/delete-property/ mx-supply;
+	power-domains = <&rpmhpd RPMHPD_CX>,
+			<&rpmhpd RPMHPD_MX>;
+	power-domain-names = "cx", "mx";
+};
