@@ -23,7 +23,7 @@ cp "${DIST}/dtbo.img" "${OUT}/dtbo.img"
 
 # vendor_dlkm
 DL="${W}/dl/lib/modules"
-EXTRA=(qfprom-sys qcom_adsp_boot qti_pmic_glink qti_battery_charger
+EXTRA=(qfprom-sys qcom_adsp_boot qti_pmic_glink qti_battery_charger ucsi_qti_glink
   qcom_sysmon msm_sharedmem ath10k_snoc rfkill leds-qpnp-vibrator-ldo)
 OOT=(hardware_info xiaomi_touch_notifier xiaomi_usb_touch_notifier xiaomi_headset_touch_notifier xiaomi_panel_notifier
   sync_fence ocp2131_bias ktd3136_bl xiaomi_touch msm_kgsl msm_drm nvt_36672c fts_8720)

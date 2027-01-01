@@ -71,7 +71,8 @@
 
 	qcom,select-utmi-as-pipe-clk;
 	/delete-property/ extcon;
-	/delete-property/ usb-role-switch;
+	/* role comes from ucsi, over usb_port0 */
+	usb-role-switch;
 };
 
 /* Native 7.3 ufs-qcom: replace downstream gdsc-regulator with GCC genpd */
