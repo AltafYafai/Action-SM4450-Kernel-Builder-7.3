@@ -6,7 +6,7 @@ on:
       kernel_branch:
         description: 'Branch in AltafYafai/android_kernel_xiaomi_sm4450_7.3'
         required: true
-        default: 'bringup/android18-7.3'
+        default: 'qpr0'
         type: string
       lto_mode:
         description: 'Clang LTO mode (use none for fastest builds)'

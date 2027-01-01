@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pack vendor_boot, dtbo and vendor_dlkm for sky on android 17 qpr2
+# pack vendor_boot, dtbo and vendor_dlkm for sky on android 17 qpr0
 set -euo pipefail
 WORK="$1"; DIST="$2"; MOD_DIR="$3"; TOOLS="$4"
 HERE="$(cd "$(dirname "$0")" && pwd)"; OUT="${DIST}/sky"; W="${WORK}/pack_sky"

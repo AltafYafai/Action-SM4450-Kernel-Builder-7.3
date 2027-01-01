@@ -11,12 +11,12 @@ TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-${WORKDIR}/toolchain}"
 BUILDER_DIR="${BUILDER_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 
 KERNEL_REPO_SLUG="${KERNEL_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450_7.3}"
-KERNEL_BRANCH="${KERNEL_BRANCH:-sky-qpr2-dev}"
+KERNEL_BRANCH="${KERNEL_BRANCH:-qpr0}"
 DTS_REPO_SLUG="${DTS_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450-devicetrees_7.3}"
 DTS_BRANCH="${DTS_BRANCH:-bringup/android18-7.3}"
 MODULES_REPO_SLUG="${MODULES_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3}"
-MODULES_BRANCH="${MODULES_BRANCH:-sky-qpr2-dev}"
-[ "${BUILD_TARGET:-}" = "audio_check" ] && MODULES_BRANCH="sky-qpr2-dev"
+MODULES_BRANCH="${MODULES_BRANCH:-qpr0}"
+[ "${BUILD_TARGET:-}" = "audio_check" ] && MODULES_BRANCH="qpr0"
 STACKS="${STACKS:-audio video data camera}"  # vendor driver sets to add: audio video data camera
 LTO_MODE="${LTO_MODE:-none}"            # none | thin | full
 BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only | bootimg | oot_kgsl | oot_display | phase61
