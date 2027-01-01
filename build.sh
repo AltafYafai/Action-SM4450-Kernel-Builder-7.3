@@ -16,6 +16,7 @@ DTS_REPO_SLUG="${DTS_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450-devicetr
 DTS_BRANCH="${DTS_BRANCH:-bringup/android18-7.3}"
 MODULES_REPO_SLUG="${MODULES_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3}"
 MODULES_BRANCH="${MODULES_BRANCH:-sky-qpr2-dev}"
+[ "${BUILD_TARGET:-}" = "audio_check" ] && MODULES_BRANCH="sky-qpr2-audio"
 LTO_MODE="${LTO_MODE:-none}"            # none | thin | full
 BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only | bootimg | oot_kgsl | oot_display | phase61
 CLANG_TAG="${CLANG_TAG:-clang-r596125}"
@@ -293,6 +294,16 @@ case "${BUILD_TARGET}" in
     log "Fast check: preparing headers + building ported drivers & DTB only..."
     make "${MAKE_ARGS[@]}" -j"${JOBS}" modules_prepare qcom/sm4450-qrd.dtb "${PORTED_DRIVERS[@]}" ${EXTRA_TARGETS}
     cp -f "${OUT_DIR}/arch/arm64/boot/dts/qcom/sm4450-qrd.dtb" "${DIST_DIR}/"
+    ;;
+  audio_check)
+    log "Compile check of the audio drivers only (no link, no symbols)..."
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" modules_prepare > /dev/null
+    A="${WORKDIR}/modules/qcom/opensource/audio-kernel"
+    [ -d "${A}" ] || clone_repo "${MODULES_REPO_SLUG}" "${MODULES_BRANCH}" "${WORKDIR}/modules"
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" -k -C "${WORKDIR}/kernel" M="${A}" AUDIO_ROOT="${A}" MODNAME=audio_dlkm \
+      CONFIG_SND_SOC_AUTO=n KBUILD_MODPOST_WARN=1 modules > "${DIST_DIR}/audio.log" 2>&1 || true
+    grep -cE "error:" "${DIST_DIR}/audio.log" || true
+    grep -hE "(error|fatal error):|\*\*\*" "${DIST_DIR}/audio.log" | sed "s#${WORKDIR}/##g" | sort | uniq -c | sort -rn | head -250
     ;;
   bringup)
     TARGETS=("Image" "qcom/sm4450-qrd.dtb" "${PORTED_DRIVERS[@]}")

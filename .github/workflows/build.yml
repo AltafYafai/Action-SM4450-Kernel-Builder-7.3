@@ -24,6 +24,7 @@ on:
         type: choice
         options:
           - drivers_only
+          - audio_check
           - bringup
           - image_only
           - bootimg
