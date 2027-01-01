@@ -11,11 +11,11 @@ TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-${WORKDIR}/toolchain}"
 BUILDER_DIR="${BUILDER_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 
 KERNEL_REPO_SLUG="${KERNEL_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450_7.3}"
-KERNEL_BRANCH="${KERNEL_BRANCH:-bringup/android18-7.3}"
+KERNEL_BRANCH="${KERNEL_BRANCH:-sky-qpr2-dev}"
 DTS_REPO_SLUG="${DTS_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450-devicetrees_7.3}"
 DTS_BRANCH="${DTS_BRANCH:-bringup/android18-7.3}"
 MODULES_REPO_SLUG="${MODULES_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3}"
-MODULES_BRANCH="${MODULES_BRANCH:-bringup/android18-7.3}"
+MODULES_BRANCH="${MODULES_BRANCH:-sky-qpr2-fixes}"
 LTO_MODE="${LTO_MODE:-none}"            # none | thin | full
 BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only | bootimg | oot_kgsl | oot_display | phase61
 CLANG_TAG="${CLANG_TAG:-clang-r596125}"
@@ -27,7 +27,8 @@ STOCK_BOOT_IMG="${STOCK_BOOT_IMG:-}"
 STOCK_VENDOR_BOOT_IMG="${STOCK_VENDOR_BOOT_IMG:-}"
 
 # Deterministic timestamps & maximum ccache hit rate
-export KBUILD_BUILD_TIMESTAMP="0"
+# settings shows "unavailable" when this is not a real date
+export KBUILD_BUILD_TIMESTAMP="$(LC_ALL=C TZ=UTC date)"
 export KBUILD_BUILD_USER="ci"
 export KBUILD_BUILD_HOST="gha"
 export CCACHE_BASEDIR="${WORKDIR}"
@@ -582,6 +583,8 @@ for e in entries:
     fi
     log "Exported in-tree modules for vendor_dlkm repack: $(find "${DIST_DIR}/in_tree_modules" -name '*.ko' | wc -l)"
   fi
+
+  bash "${BUILDER_DIR}/pack_sky.sh" "${WORKDIR}" "${DIST_DIR}" "${MOD_DIR}" "${TOOLS_DIR}"
 
   rm -f "${DIST_DIR}/dtb"
   log "Gate 2 images:"

@@ -12,6 +12,7 @@ clk-rpmh.ko
 qcom-ipcc.ko
 qcom_hwspinlock.ko
 qcom_smem.ko
+socinfo.ko
 msm_qmp.ko
 tmecom-intf.ko
 smp2p.ko
@@ -52,6 +53,8 @@ pinctrl-spmi-gpio.ko
 qcom-rpmh-regulator.ko
 qcom-gdsc-regulator.ko
 qcom-pon.ko
+nvmem_qcom-spmi-sdam.ko
+qcom-reboot-reason.ko
 pm8941-pwrkey.ko
 rtc-pm8xxx.ko
 qcom-wdt.ko
