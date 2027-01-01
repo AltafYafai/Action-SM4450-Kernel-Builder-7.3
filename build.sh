@@ -299,14 +299,6 @@ case "${BUILD_TARGET}" in
   audio_check)
     log "Compile check of the audio drivers only (no link, no symbols)..."
     make "${MAKE_ARGS[@]}" -j"${JOBS}" modules_prepare > /dev/null
-    if [ "${EXTRA_TARGETS}" = "guard_only" ]; then
-      cp "${BUILDER_DIR}/guard/symvers.txt" "${OUT_DIR}/Module.symvers"
-      cp -a "${BUILDER_DIR}/guard" "${WORKDIR}/guard"
-      make "${MAKE_ARGS[@]}" -C "${WORKDIR}/kernel" M="${WORKDIR}/guard" KBUILD_MODPOST_WARN=1 modules
-      llvm-strip --strip-debug "${WORKDIR}/guard/sky_guard.ko"
-      cp "${WORKDIR}/guard/sky_guard.ko" "${DIST_DIR}/"
-      exit 0
-    fi
     A="${WORKDIR}/modules/qcom/opensource/audio-kernel"
     [ -d "${A}" ] || clone_repo "${MODULES_REPO_SLUG}" "${MODULES_BRANCH}" "${WORKDIR}/modules"
     make "${MAKE_ARGS[@]}" -j"${JOBS}" -k -C "${WORKDIR}/kernel" M="${A}" AUDIO_ROOT="${A}" MODNAME=audio_dlkm \
@@ -664,11 +656,6 @@ for e in entries:
   esac
   ls "${WORKDIR}/extra_oot"
   llvm-strip --strip-debug "${WORKDIR}"/extra_oot/*.ko
-
-  # test builds only: back to fastboot when the kernel crashes or hangs
-  rm -rf "${WORKDIR}/guard"; cp -a "${BUILDER_DIR}/guard" "${WORKDIR}/guard"
-  make "${MAKE_ARGS[@]}" -C "${WORKDIR}/kernel" M="${WORKDIR}/guard" modules
-  llvm-strip --strip-debug "${WORKDIR}/guard/sky_guard.ko"
 
   bash "${BUILDER_DIR}/pack_sky.sh" "${WORKDIR}" "${DIST_DIR}" "${MOD_DIR}" "${TOOLS_DIR}"
 

@@ -9,13 +9,6 @@ rm -rf "${W}" "${OUT}"; mkdir -p "${W}/vr/lib" "${W}/dl/lib/modules" "${W}/dl/et
 # vendor_boot
 tar -C "${W}/vr" --no-same-owner -xJf "${HERE}/config/sky_ramdisk.tar.xz"
 cp -a "${DIST}/in_tree_modules" "${W}/vr/lib/modules"
-GUARD="${WORK}/guard/sky_guard.ko"
-VM="${W}/vr/lib/modules"
-cp "${GUARD}" "${VM}/"
-sed -i "1i sky_guard.ko" "${VM}/modules.load"
-GDEP="$(modinfo -F depends "${GUARD}" | tr ',' '\n' | sed '/^$/d; s#^#/lib/modules/#; s#$#.ko#' | tr '\n' ' ')"
-echo "/lib/modules/sky_guard.ko: ${GDEP}" >> "${VM}/modules.dep"
-echo "guard depends: ${GDEP}"
 cp "${W}/vr/lib/modules/modules.load" "${W}/vr/lib/modules/modules.load.recovery"
 chmod 755 "${W}/vr"
 (cd "${W}/vr" && { echo .; find lib | LC_ALL=C sort; find system | LC_ALL=C sort; } |
