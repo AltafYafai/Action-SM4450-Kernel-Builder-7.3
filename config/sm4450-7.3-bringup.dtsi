@@ -45,14 +45,18 @@
 
 /* Native 7.3 phy-qcom-snps-femto-v2 (HS USB2 PHY) */
 &usb2_phy0 {
-	compatible = "qcom,usb-snps-femto-v2-phy";
+	compatible = "qcom,usb-snps-hs-7nm-phy";
 	reg = <0x88e3000 0x11c>;
 	reg-names = "hsusb_phy_base";
 	#phy-cells = <0>;
 
 	vdda-pll-supply = <&L5B>;
-	clocks = <&rpmhcc RPMH_CXO_CLK>;
-	clock-names = "ref";
+	clocks = <&gcc GCC_EUSB3_0_CLKREF_EN>, <&rpmhcc RPMH_CXO_CLK>;
+	clock-names = "ref", "ref_src";
+
+	/* 0x86 at 0x6c in qcom,param-override-seq */
+	qcom,hs-disconnect-bp = <1743>;
+	qcom,squelch-detector-bp = <(-530)>;
 };
 
 /* Native 7.3 dwc3-qcom-legacy (USB2 HS peripheral mode first) */
