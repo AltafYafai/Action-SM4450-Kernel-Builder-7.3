@@ -305,6 +305,11 @@ case "${BUILD_TARGET}" in
     V="${WORKDIR}/modules/qcom/opensource/video-driver"
     make "${MAKE_ARGS[@]}" -j"${JOBS}" -k -C "${WORKDIR}/kernel" M="${V}" VIDEO_ROOT="${V}" CONFIG_ARCH_PARROT=n CONFIG_ARCH_RAVELIN=y \
       KBUILD_MODPOST_WARN=1 modules >> "${DIST_DIR}/audio.log" 2>&1 || true
+    IPA_DIR="${WORKDIR}/modules/qcom/opensource/dataipa/drivers/platform/msm"
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" -k -C "${WORKDIR}/kernel" M="${IPA_DIR}" KBUILD_MODPOST_WARN=1 modules >> "${DIST_DIR}/audio.log" 2>&1 || true
+    for d in datarmnet-ext/mem datarmnet/core; do
+      make "${MAKE_ARGS[@]}" -j"${JOBS}" -k -C "${WORKDIR}/kernel" M="${WORKDIR}/modules/qcom/opensource/${d}" KBUILD_MODPOST_WARN=1 modules >> "${DIST_DIR}/audio.log" 2>&1 || true
+    done
     grep -cE "error:" "${DIST_DIR}/audio.log" || true
     grep -hE "(error|fatal error):|\*\*\*" "${DIST_DIR}/audio.log" | sed "s#${WORKDIR}/##g" | sort | uniq -c | sort -rn | head -250
     ;;
