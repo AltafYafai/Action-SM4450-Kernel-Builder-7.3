@@ -293,3 +293,9 @@
 
 /* video codecs */
 #include "video/ravelin-vidc.dtsi"
+
+/* mobile data */
+#include "data/ravelin-ipa.dtsi"
+
+/* camera, the sensors are in the dtbo because they need its flash pins */
+#include "camera/raveline-camera.dtsi"

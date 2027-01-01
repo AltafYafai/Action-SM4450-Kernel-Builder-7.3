@@ -17,7 +17,7 @@ DTS_BRANCH="${DTS_BRANCH:-bringup/android18-7.3}"
 MODULES_REPO_SLUG="${MODULES_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3}"
 MODULES_BRANCH="${MODULES_BRANCH:-sky-qpr2-dev}"
 [ "${BUILD_TARGET:-}" = "audio_check" ] && MODULES_BRANCH="sky-qpr2-audio"
-STACKS="${STACKS:-audio video}"        # vendor driver sets to add: audio video data
+STACKS="${STACKS:-audio video data camera}"  # vendor driver sets to add: audio video data camera
 LTO_MODE="${LTO_MODE:-none}"            # none | thin | full
 BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only | bootimg | oot_kgsl | oot_display | phase61
 CLANG_TAG="${CLANG_TAG:-clang-r596125}"
@@ -405,7 +405,8 @@ for base in ravelin-sky-base.dts ravelin-sky-4gb-base.dts; do
     fi
   } > "${WORKDIR}/out/${base}.src"
   cpp -nostdinc -I"${WORKDIR}/kernel/include" -I"${BUILDER_DIR}/config" -I"${WORKDIR}/devicetrees/qcom" -I"${WORKDIR}/devicetrees" \
-    -I"${WORKDIR}/modules/qcom/opensource/audio-kernel/include" -undef -x assembler-with-cpp \
+    -I"${WORKDIR}/modules/qcom/opensource/audio-kernel/include" \
+    -I"${WORKDIR}/modules/qcom/opensource/camera-kernel" -undef -x assembler-with-cpp \
     "${WORKDIR}/out/${base}.src" "${WORKDIR}/out/${base}.pre"
   dtc -@ -I dts -O dtb "${DTC_FLAGS[@]}" -o "${DIST_DIR}/dtbs/${base%.dts}.dtb" "${WORKDIR}/out/${base}.pre"
 done
@@ -423,12 +424,16 @@ for ov in ravelin-sky-overlay.dtso ravelin-sky-4gb-overlay.dtso; do
 #include "ravelin-gpu-pwrlevels.dtsi"
 #include "ravelin-sde.dtsi"
 #include "ravelin-sde-display-sky-common.dtsi"
+#include <dt-bindings/clock/qcom,sm4450-camcc.h>
+#include <dt-bindings/msm-camera.h>
+#include "camera/ravelin-camera-sensor-sky-common.dtsi"
 DTBO_EOF
   } > "${WORKDIR}/out/${ov}.src"
   cpp -nostdinc -I"${WORKDIR}/kernel/include" -I"${WORKDIR}/devicetrees/qcom" \
     -I"${WORKDIR}/devicetrees/qcom/graphics/gpu" \
     -I"${WORKDIR}/devicetrees/qcom/display/display" \
     -I"${WORKDIR}/devicetrees" -I"${WORKDIR}/devicetrees/bindings" \
+    -I"${WORKDIR}/modules/qcom/opensource/camera-kernel" \
     -undef -x assembler-with-cpp \
     "${WORKDIR}/out/${ov}.src" "${WORKDIR}/out/${ov}.pre"
   dtc -@ -I dts -O dtb "${DTC_FLAGS[@]}" -o "${DIST_DIR}/dtbs/${ov%.dtso}.dtbo" "${WORKDIR}/out/${ov}.pre"
@@ -653,6 +658,9 @@ for e in entries:
     build_stack dataipa "${OSS}/dataipa/drivers/platform/msm" KBUILD_EXTRA_SYMBOLS="${OSS}/datarmnet-ext/mem/Module.symvers"
     build_stack datarmnet "${OSS}/datarmnet/core" \
       KBUILD_EXTRA_SYMBOLS="${OSS}/datarmnet-ext/mem/Module.symvers ${OSS}/dataipa/drivers/platform/msm/Module.symvers" ;;
+  esac
+  case " ${STACKS} " in *" camera "*)
+    build_stack camera-kernel "${OSS}/camera-kernel" CAMERA_KERNEL_ROOT="${OSS}/camera-kernel" KERNEL_ROOT="${WORKDIR}/kernel" MODNAME=camera ;;
   esac
   ls "${WORKDIR}/extra_oot"
   llvm-strip --strip-debug "${WORKDIR}"/extra_oot/*.ko
