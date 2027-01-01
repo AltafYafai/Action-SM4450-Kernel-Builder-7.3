@@ -23,7 +23,7 @@ cp "${DIST}/dtbo.img" "${OUT}/dtbo.img"
 
 # vendor_dlkm
 DL="${W}/dl/lib/modules"
-EXTRA=(qfprom-sys qcom_adsp_boot)
+EXTRA=(qfprom-sys qcom_adsp_boot qti_pmic_glink qti_battery_charger)
 OOT=(hardware_info xiaomi_touch_notifier xiaomi_usb_touch_notifier xiaomi_headset_touch_notifier xiaomi_panel_notifier
   sync_fence ocp2131_bias ktd3136_bl xiaomi_touch msm_kgsl msm_drm nvt_36672c fts_8720)
 cp "${DIST}"/in_tree_modules/*.ko "${DIST}"/oot_display/*.ko "${DIST}/msm_kgsl.ko" "${DL}/"
@@ -31,6 +31,10 @@ for m in "${EXTRA[@]}"; do
   ko="$(find "${MOD_DIR}" -name "${m}.ko" | head -n 1)"
   [ -n "${ko}" ] || { echo "ERROR: ${m}.ko was not built" >&2; exit 1; }
   cp "${ko}" "${DL}/"
+  # and everything it depends on
+  for d in $(grep -E "(^|/)${m}\.ko:" "${MOD_DIR}/modules.dep" | cut -d: -f2); do
+    [ -f "${DL}/$(basename "${d}")" ] || cp "${MOD_DIR}/${d}" "${DL}/"
+  done
 done
 cp "${DL}"/*.ko "${W}/dep/lib/modules/0.0/"
 depmod -b "${W}/dep" 0.0
