@@ -311,6 +311,9 @@ case "${BUILD_TARGET}" in
     for d in datarmnet-ext/mem datarmnet/core; do
       make "${MAKE_ARGS[@]}" -j"${JOBS}" -k -C "${WORKDIR}/kernel" M="${WORKDIR}/modules/qcom/opensource/${d}" KBUILD_MODPOST_WARN=1 modules >> "${DIST_DIR}/audio.log" 2>&1 || true
     done
+    CAM_DIR="${WORKDIR}/modules/qcom/opensource/camera-kernel"
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" -k -C "${WORKDIR}/kernel" M="${CAM_DIR}" CAMERA_KERNEL_ROOT="${CAM_DIR}" KERNEL_ROOT="${WORKDIR}/kernel" \
+      MODNAME=camera KBUILD_MODPOST_WARN=1 modules >> "${DIST_DIR}/audio.log" 2>&1 || true
     grep -cE "error:" "${DIST_DIR}/audio.log" || true
     grep -hE "(error|fatal error):|\*\*\*" "${DIST_DIR}/audio.log" | sed "s#${WORKDIR}/##g" | sort | uniq -c | sort -rn | head -250 || true
     grep -cE '^ +CC \[M\]' "${DIST_DIR}/audio.log" || true
