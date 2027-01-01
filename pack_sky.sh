@@ -52,7 +52,8 @@ cp "${W}"/dep/lib/modules/0.0/modules.{alias,softdep} "${DL}/"
 cp "${HERE}/config/modules.blocklist" "${DL}/"
 { cat "${DIST}/in_tree_modules/modules.load"; printf '%s.ko\n' "${EXTRA[@]}" "${OOT[@]}"; (cd "${WORK}/extra_oot" && ls -- *.ko); } > "${DL}/modules.load"
 # bring-up only: usb adb without the gadget hal, audio hal without a sound card
-printf 'vendor.usb.use_gadget_hal=0\npersist.sys.usb.config=adb\nvendor.audio.hal.stubmode=1\n' > "${W}/dl/etc/build.prop"
+printf 'vendor.usb.use_gadget_hal=0\npersist.sys.usb.config=adb\n' > "${W}/dl/etc/build.prop"
+[ -f "${WORK}/extra_oot/machine_dlkm.ko" ] || echo 'vendor.audio.hal.stubmode=1' >> "${W}/dl/etc/build.prop"
 find "${W}/dl" -type d -exec chmod 755 {} +; find "${W}/dl" -type f -exec chmod 644 {} +
 echo '/(.*)? u:object_r:vendor_file:s0' > "${W}/fc"
 mkfs.erofs -zlz4hc --all-root --file-contexts="${W}/fc" "${OUT}/vendor_dlkm.img" "${W}/dl"

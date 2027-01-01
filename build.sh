@@ -17,6 +17,7 @@ DTS_BRANCH="${DTS_BRANCH:-bringup/android18-7.3}"
 MODULES_REPO_SLUG="${MODULES_REPO_SLUG:-AltafYafai/android_kernel_xiaomi_sm4450-modules_7.3}"
 MODULES_BRANCH="${MODULES_BRANCH:-sky-qpr2-dev}"
 [ "${BUILD_TARGET:-}" = "audio_check" ] && MODULES_BRANCH="sky-qpr2-audio"
+STACKS="${STACKS:-audio video}"        # vendor driver sets to add: audio video data
 LTO_MODE="${LTO_MODE:-none}"            # none | thin | full
 BUILD_TARGET="${BUILD_TARGET:-bringup}" # drivers_only | bringup | image_only | bootimg | oot_kgsl | oot_display | phase61
 CLANG_TAG="${CLANG_TAG:-clang-r596125}"
@@ -311,7 +312,9 @@ case "${BUILD_TARGET}" in
       make "${MAKE_ARGS[@]}" -j"${JOBS}" -k -C "${WORKDIR}/kernel" M="${WORKDIR}/modules/qcom/opensource/${d}" KBUILD_MODPOST_WARN=1 modules >> "${DIST_DIR}/audio.log" 2>&1 || true
     done
     grep -cE "error:" "${DIST_DIR}/audio.log" || true
-    grep -hE "(error|fatal error):|\*\*\*" "${DIST_DIR}/audio.log" | sed "s#${WORKDIR}/##g" | sort | uniq -c | sort -rn | head -250
+    grep -hE "(error|fatal error):|\*\*\*" "${DIST_DIR}/audio.log" | sed "s#${WORKDIR}/##g" | sort | uniq -c | sort -rn | head -250 || true
+    grep -cE '^ +CC \[M\]' "${DIST_DIR}/audio.log" || true
+    grep -E '^ +LD \[M\]' "${DIST_DIR}/audio.log" || true
     ;;
   bringup)
     TARGETS=("Image" "qcom/sm4450-qrd.dtb" "${PORTED_DRIVERS[@]}")
@@ -619,6 +622,28 @@ for e in entries:
   BT_DIR="${WORKDIR}/modules/qcom/opensource/bt-kernel"
   make "${MAKE_ARGS[@]}" -j"${JOBS}" -C "${WORKDIR}/kernel" M="${BT_DIR}/pwr" BT_ROOT="${BT_DIR}" CONFIG_MSM_BT_POWER=m modules
   cp "${BT_DIR}/pwr/btpower.ko" "${WORKDIR}/extra_oot/"
+
+  OSS="${WORKDIR}/modules/qcom/opensource"
+  # build_stack <name> <dir> [make args]: build one vendor driver set and keep its modules
+  build_stack() {
+    local name="$1" dir="$2"; shift 2
+    log "=== Building ${name} ==="
+    make "${MAKE_ARGS[@]}" -j"${JOBS}" -C "${WORKDIR}/kernel" M="${dir}" "$@" modules
+    find "${dir}" -name '*.ko' -exec cp {} "${WORKDIR}/extra_oot/" \;
+  }
+  case " ${STACKS} " in *" audio "*)
+    build_stack audio-kernel "${OSS}/audio-kernel" AUDIO_ROOT="${OSS}/audio-kernel" MODNAME=audio_dlkm CONFIG_SND_SOC_AUTO=n ;;
+  esac
+  case " ${STACKS} " in *" video "*)
+    build_stack video-driver "${OSS}/video-driver" VIDEO_ROOT="${OSS}/video-driver" CONFIG_ARCH_PARROT=n CONFIG_ARCH_RAVELIN=y ;;
+  esac
+  case " ${STACKS} " in *" data "*)
+    build_stack rmnet_mem "${OSS}/datarmnet-ext/mem"
+    build_stack dataipa "${OSS}/dataipa/drivers/platform/msm" KBUILD_EXTRA_SYMBOLS="${OSS}/datarmnet-ext/mem/Module.symvers"
+    build_stack datarmnet "${OSS}/datarmnet/core" \
+      KBUILD_EXTRA_SYMBOLS="${OSS}/datarmnet-ext/mem/Module.symvers ${OSS}/dataipa/drivers/platform/msm/Module.symvers" ;;
+  esac
+  ls "${WORKDIR}/extra_oot"
   llvm-strip --strip-debug "${WORKDIR}"/extra_oot/*.ko
 
   # test builds only: back to fastboot when the kernel crashes or hangs
