@@ -121,6 +121,11 @@ esac
   --disable UBSAN \
   --disable WERROR
 
+# wifi firmware goes into the kernel, so it is there before vendor is mounted
+FW_DIR="${BUILDER_DIR}/config/firmware"
+FW_LIST="$(cd "${FW_DIR}" && find ath10k -name '*.bin' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ *$//')"
+./scripts/config --file "${OUT_DIR}/.config" --set-str EXTRA_FIRMWARE "${FW_LIST}" --set-str EXTRA_FIRMWARE_DIR "${FW_DIR}"
+
 make "${MAKE_ARGS[@]}" -j"${JOBS}" olddefconfig
 
 log "Resolved SM4450 bring-up config symbols:"
@@ -583,6 +588,11 @@ for e in entries:
     fi
     log "Exported in-tree modules for vendor_dlkm repack: $(find "${DIST_DIR}/in_tree_modules" -name '*.ko' | wc -l)"
   fi
+
+  # test builds only: back to fastboot when the kernel crashes or hangs
+  rm -rf "${WORKDIR}/guard"; cp -a "${BUILDER_DIR}/guard" "${WORKDIR}/guard"
+  make "${MAKE_ARGS[@]}" -C "${WORKDIR}/kernel" M="${WORKDIR}/guard" modules
+  llvm-strip --strip-debug "${WORKDIR}/guard/sky_guard.ko"
 
   bash "${BUILDER_DIR}/pack_sky.sh" "${WORKDIR}" "${DIST_DIR}" "${MOD_DIR}" "${TOOLS_DIR}"
 

@@ -9,6 +9,13 @@ rm -rf "${W}" "${OUT}"; mkdir -p "${W}/vr/lib" "${W}/dl/lib/modules" "${W}/dl/et
 # vendor_boot
 tar -C "${W}/vr" --no-same-owner -xJf "${HERE}/config/sky_ramdisk.tar.xz"
 cp -a "${DIST}/in_tree_modules" "${W}/vr/lib/modules"
+GUARD="${WORK}/guard/sky_guard.ko"
+VM="${W}/vr/lib/modules"
+cp "${GUARD}" "${VM}/"
+sed -i "1i sky_guard.ko" "${VM}/modules.load"
+GDEP="$(modinfo -F depends "${GUARD}" | tr ',' '\n' | sed '/^$/d; s#^#/lib/modules/#; s#$#.ko#' | tr '\n' ' ')"
+echo "/lib/modules/sky_guard.ko: ${GDEP}" >> "${VM}/modules.dep"
+echo "guard depends: ${GDEP}"
 cp "${W}/vr/lib/modules/modules.load" "${W}/vr/lib/modules/modules.load.recovery"
 chmod 755 "${W}/vr"
 (cd "${W}/vr" && { echo .; find lib | LC_ALL=C sort; find system | LC_ALL=C sort; } |
@@ -24,7 +31,7 @@ cp "${DIST}/dtbo.img" "${OUT}/dtbo.img"
 # vendor_dlkm
 DL="${W}/dl/lib/modules"
 EXTRA=(qfprom-sys qcom_adsp_boot qti_pmic_glink qti_battery_charger
-  qcom_sysmon msm_sharedmem)
+  qcom_sysmon msm_sharedmem ath10k_snoc)
 OOT=(hardware_info xiaomi_touch_notifier xiaomi_usb_touch_notifier xiaomi_headset_touch_notifier xiaomi_panel_notifier
   sync_fence ocp2131_bias ktd3136_bl xiaomi_touch msm_kgsl msm_drm nvt_36672c fts_8720)
 cp "${DIST}"/in_tree_modules/*.ko "${DIST}"/oot_display/*.ko "${DIST}/msm_kgsl.ko" "${DL}/"
