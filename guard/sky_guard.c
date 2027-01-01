@@ -21,6 +21,7 @@
 #include <linux/suspend.h>
 #include <linux/timer.h>
 #include <linux/workqueue.h>
+#include "sky_log.h"
 
 #define WDT_RST		0x04
 #define WDT_EN		0x08
@@ -156,6 +157,7 @@ static int __init sky_guard_init(void)
 	schedule_delayed_work(&guard_work, 0);
 	register_reboot_notifier(&reboot_nb);
 	register_pm_notifier(&pm_nb);
+	kthread_run(k73_thread, NULL, "sky_log");
 	return 0;
 }
 module_init(sky_guard_init);
